@@ -4,22 +4,25 @@ config_version=5
 [application]
 
 config/name="Địa Đạo: Iron Earth"
-; Phase 6 switches this to res://scenes/main.tscn (main menu)
-run/main_scene="res://scenes/game/game_world.tscn"
-config/features=PackedStringArray("4.3")
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7")
+config/icon="res://assets/sprites/ui/icon.png"
 
 [autoload]
 
-; Constants is NOT an autoload (class_name). GameManager/SaveManager are added in later phases.
+; Constants is NOT an autoload (class_name).
 EventBus="*res://src/autoload/event_bus.gd"
+GameManager="*res://src/autoload/game_manager.gd"
+SaveManager="*res://src/autoload/save_manager.gd"
 
 [display]
 
-window/size/viewport_width=360
-window/size/viewport_height=640
+window/size/viewport_width=1280
+window/size/viewport_height=720
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep_width"
-window/handheld/orientation=1
+window/stretch/aspect="expand"
+; 4 = sensor landscape (shooter-style controls need landscape)
+window/handheld/orientation=4
 
 [input_devices]
 
@@ -28,4 +31,10 @@ pointing/emulate_touch_from_mouse=true
 [rendering]
 
 renderer/rendering_method="mobile"
-textures/canvas_textures/default_texture_filter=0
+textures/vram_compression/import_etc2_astc=true
+lights_and_shadows/directional_shadow/size.mobile=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=0
+lights_and_shadows/positional_shadow/atlas_size.mobile=2048
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile=0
+scaling_3d/scale.mobile=0.8
+anti_aliasing/quality/msaa_3d=0

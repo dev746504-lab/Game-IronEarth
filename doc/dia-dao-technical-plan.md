@@ -1,6 +1,9 @@
 # Địa Đạo: Iron Earth — Technical Implementation Plan
 # For Claude Code / AI Coding Agent
 
+> ⚠️ **SUPERSEDED (2026-11-28)** by [dia-dao-3d-plan.md](dia-dao-3d-plan.md): the game moved to 3D.
+> Game rules/data below still apply; 2D rendering, camera, input and pixel-art parts do not.
+
 > **Purpose**: This document is the single source of truth for building the MVP.
 > Read it top-to-bottom before writing any code. Follow the phase order strictly.
 > Each section contains exact file paths, class designs, and implementation details.
@@ -165,30 +168,35 @@ Set these in `project.godot`:
 
 ```ini
 [application]
+
 config/name="Địa Đạo: Iron Earth"
-run/main_scene="res://scenes/main.tscn"
-config/icon="res://assets/sprites/ui/icon.png"
+; Phase 1–5: game_world.tscn. Phase 6 switches to res://scenes/main.tscn (needs main menu).
+run/main_scene="res://scenes/game/game_world.tscn"
+config/features=PackedStringArray("4.7")
+
+[autoload]
+
+; Constants is NOT an autoload (class_name).
+; GameManager (Phase 3) and SaveManager (Phase 7) are added when their scripts exist.
+EventBus="*res://src/autoload/event_bus.gd"
 
 [display]
+
 window/size/viewport_width=360
 window/size/viewport_height=640
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep_width"
-window/handheld/orientation="portrait"
-
-[autoload]
-; Constants is NOT an autoload: it uses class_name so its enums/consts are
-; compile-time constants usable inside other scripts' `const` declarations.
-EventBus="*res://src/autoload/event_bus.gd"
-GameManager="*res://src/autoload/game_manager.gd"
-SaveManager="*res://src/autoload/save_manager.gd"
+; 1 = portrait (this setting is an int enum in Godot 4)
+window/handheld/orientation=1
 
 [input_devices]
+
 pointing/emulate_touch_from_mouse=true
 
 [rendering]
+
 renderer/rendering_method="mobile"
-; 0 = Nearest (pixel art). project.godot comments use ';', not '#'
+; 0 = Nearest (pixel art)
 textures/canvas_textures/default_texture_filter=0
 ```
 
@@ -499,7 +507,7 @@ extends TileMapLayer
 
 @export var tile_grid: TileGrid
 
-# TileSet atlas IDs — configure in Godot editor
+# TileSet atlas ID
 const ATLAS_TERRAIN: int = 0
 
 # Atlas coords for each soil type
@@ -515,28 +523,56 @@ const TILE_COORDS: Dictionary = {
     Constants.SoilType.EMPTY:     Vector2i(7, 0),
 }
 
+# One PNG per tile, in atlas-x order. Phase 9 art pass just replaces these files.
+const TILE_TEXTURES: Array[String] = [
+    "res://assets/sprites/tiles/sky.png",
+    "res://assets/sprites/tiles/surface_grass.png",
+    "res://assets/sprites/tiles/soil_soft.png",
+    "res://assets/sprites/tiles/soil_laterite.png",
+    "res://assets/sprites/tiles/soil_clay.png",
+    "res://assets/sprites/tiles/soil_rock.png",
+    "res://assets/sprites/tiles/soil_root.png",
+    "res://assets/sprites/tiles/tunnel_floor.png",
+]
+
 func _ready():
+    tile_set = _build_tileset()
     EventBus.tile_dug.connect(_on_tile_dug)
     EventBus.room_built.connect(_on_room_built)
     # render_full_grid() is called by GameWorld after tile_grid.generate()
 
+# Stitches the per-tile PNGs into one atlas, so no TileSet needs configuring in the editor.
+func _build_tileset() -> TileSet:
+    var size := Constants.TILE_SIZE
+    var atlas := Image.create_empty(size * TILE_TEXTURES.size(), size, false, Image.FORMAT_RGBA8)
+    for i in TILE_TEXTURES.size():
+        var img: Image = load(TILE_TEXTURES[i]).get_image()
+        img.convert(Image.FORMAT_RGBA8)
+        atlas.blit_rect(img, Rect2i(0, 0, size, size), Vector2i(i * size, 0))
+    var source := TileSetAtlasSource.new()
+    source.texture = ImageTexture.create_from_image(atlas)
+    source.texture_region_size = Vector2i(size, size)
+    for i in TILE_TEXTURES.size():
+        source.create_tile(Vector2i(i, 0))
+    var ts := TileSet.new()
+    ts.tile_size = Vector2i(size, size)
+    ts.add_source(source, ATLAS_TERRAIN)
+    return ts
+
 func render_full_grid():
     for x in range(tile_grid.width):
         for y in range(tile_grid.height):
-            var tile = tile_grid.grid[x][y]
-            _set_tile_visual(Vector2i(x, y), tile)
+            _set_tile_visual(Vector2i(x, y), tile_grid.grid[x][y])
 
 func _set_tile_visual(pos: Vector2i, tile: TileGrid.TileInfo):
     # Render by soil_type only: sky tiles are is_dug=true but must stay sky, not tunnel
     set_cell(pos, ATLAS_TERRAIN, TILE_COORDS[tile.soil_type])
 
 func _on_tile_dug(pos: Vector2i, _soil_type: int):
-    var tile = tile_grid.get_tile(pos)
-    _set_tile_visual(pos, tile)
+    _set_tile_visual(pos, tile_grid.get_tile(pos))
 
-func _on_room_built(pos: Vector2i, room_type: int):
-    # Room rendering handled by room sprites, just update base tiles
-    pass
+func _on_room_built(_pos: Vector2i, _room_type: int):
+    pass  # Room rendering handled by room sprites (Phase 3)
 ```
 
 ### 6.3 Character System (src/characters/character.gd)
@@ -917,64 +953,39 @@ extends Node
 
 signal tile_tapped(grid_pos: Vector2i)
 signal tile_long_pressed(grid_pos: Vector2i)
-signal character_tapped(character: GameCharacter)
+# character_tapped(character: GameCharacter) is added in Phase 2, when GameCharacter exists
+
+const LONG_PRESS_DURATION: float = 0.5
+const TAP_MAX_DISTANCE: float = 10.0
 
 var _press_start_time: float = 0.0
 var _press_position: Vector2 = Vector2.ZERO
 var _is_pressing: bool = false
-const LONG_PRESS_DURATION: float = 0.5
-const TAP_MAX_DISTANCE: float = 10.0
-
-var camera: CameraController
-var tile_grid: TileGrid
 
 func _unhandled_input(event: InputEvent):
-    if event is InputEventScreenTouch:
-        if event.pressed and event.index == 0:
-            _press_start_time = Time.get_ticks_msec() / 1000.0
-            _press_position = event.position
-            _is_pressing = true
-        elif not event.pressed and event.index == 0:
-            if _is_pressing:
-                var duration = Time.get_ticks_msec() / 1000.0 - _press_start_time
-                var distance = event.position.distance_to(_press_position)
-                if distance < TAP_MAX_DISTANCE:
-                    if duration >= LONG_PRESS_DURATION:
-                        _handle_long_press(event.position)
-                    else:
-                        _handle_tap(event.position)
-            _is_pressing = false
-
-func _handle_tap(screen_pos: Vector2):
-    var world_pos = camera.get_global_mouse_position()
-    var grid_pos = Vector2i(
-        int(world_pos.x) / Constants.TILE_SIZE,
-        int(world_pos.y) / Constants.TILE_SIZE
-    )
-
-    # Check if tapped on a character first
-    var character = _find_character_at(world_pos)
-    if character:
-        character_tapped.emit(character)
+    if not event is InputEventScreenTouch: return
+    if event.index != 0:
+        _is_pressing = false  # a second finger means pinch, not a tap
         return
+    if event.pressed:
+        _press_start_time = Time.get_ticks_msec() / 1000.0
+        _press_position = event.position
+        _is_pressing = true
+        return
+    if not _is_pressing: return
+    _is_pressing = false
+    if event.position.distance_to(_press_position) >= TAP_MAX_DISTANCE: return  # it was a pan
 
-    tile_tapped.emit(grid_pos)
+    var grid_pos = screen_to_grid(event.position)
+    if Time.get_ticks_msec() / 1000.0 - _press_start_time >= LONG_PRESS_DURATION:
+        tile_long_pressed.emit(grid_pos)
+    else:
+        tile_tapped.emit(grid_pos)
 
-func _handle_long_press(screen_pos: Vector2):
-    var world_pos = camera.get_global_mouse_position()
-    var grid_pos = Vector2i(
-        int(world_pos.x) / Constants.TILE_SIZE,
-        int(world_pos.y) / Constants.TILE_SIZE
-    )
-    tile_long_pressed.emit(grid_pos)
-
-func _find_character_at(world_pos: Vector2) -> GameCharacter:
-    var characters = get_tree().get_nodes_in_group("characters")
-    for c in characters:
-        if c is GameCharacter and c.is_alive:
-            if world_pos.distance_to(c.global_position) < 16.0:
-                return c
-    return null
+# Uses the touch position itself (camera.get_global_mouse_position() ignores it on multi-touch)
+func screen_to_grid(screen_pos: Vector2) -> Vector2i:
+    var world_pos = get_viewport().get_canvas_transform().affine_inverse() * screen_pos
+    return Vector2i((world_pos / Constants.TILE_SIZE).floor())
 ```
 
 ### 6.9 HUD (src/ui/hud/hud.gd)
@@ -1197,7 +1208,7 @@ Build in this exact order:
 2. **Create `constants.gd`** — copy Section 4 exactly
 3. **Create `event_bus.gd`** — copy Section 5 exactly
 4. **Create `tile_grid.gd`** — the grid data structure
-5. **Create placeholder tileset** — 16×16 colored squares for each soil type:
+5. **Create placeholder tileset** — one 16×16 PNG per soil type in `assets/sprites/tiles/` (sky.png, surface_grass.png, soil_*.png, tunnel_floor.png); GridRenderer stitches them into an atlas at runtime:
    - Sky = light blue
    - Surface = green
    - Soft = light brown

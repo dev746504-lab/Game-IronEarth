@@ -1,14 +1,14 @@
 class_name Constants
 extends RefCounted  # never instanced; accessed statically as Constants.X
 
-# Grid
-const GRID_WIDTH: int = 32       # MVP: 32, Full: 64
-const GRID_HEIGHT: int = 32
-const TILE_SIZE: int = 16        # pixels
-const SURFACE_Y: int = 6         # surface starts at row 6
+# Grid (3D). Cell (x, y, z): x/z horizontal, y = depth layer (0 = surface layer, grows downward)
+const GRID_WIDTH: int = 32       # x
+const GRID_LENGTH: int = 32      # z
+const GRID_LAYERS: int = 6       # y
+const CELL_SIZE: float = 2.0     # metres per cell edge
 
 # Soil types
-enum SoilType { EMPTY, SOFT, LATERITE, CLAY, ROCK, ROOT, TUNNEL, SURFACE, SKY }
+enum SoilType { EMPTY, SOFT, LATERITE, CLAY, ROCK, ROOT, TUNNEL, SURFACE }
 
 const SOIL_DATA: Dictionary = {
 	SoilType.SURFACE:  { "dig_time": 1.0, "stability": 1, "name": "Mặt đất" },  # digging it creates an entrance
@@ -56,19 +56,21 @@ const AMBUSH_DAMAGE_MULTIPLIER: float = 2.0
 # Weapons
 enum WeaponType { SPEAR, SKS, GRENADE }
 
+# range / aoe in metres (3D)
 const WEAPON_DATA: Dictionary = {
-	WeaponType.SPEAR:   { "damage": 15, "range": 1, "ammo_cost": 0, "noise": 0, "name": "Giáo tre" },
-	WeaponType.SKS:     { "damage": 40, "range": 8, "ammo_cost": 1, "noise": 60, "name": "SKS" },
-	WeaponType.GRENADE: { "damage": 80, "range": 4, "ammo_cost": 1, "noise": 90, "name": "Lựu đạn", "aoe": 2 },
+	WeaponType.SPEAR:   { "damage": 15, "range": 2.2, "ammo_cost": 0, "noise": 0, "name": "Giáo tre" },
+	WeaponType.SKS:     { "damage": 40, "range": 45.0, "ammo_cost": 1, "noise": 60, "name": "SKS" },
+	WeaponType.GRENADE: { "damage": 80, "range": 16.0, "ammo_cost": 1, "noise": 90, "name": "Lựu đạn", "aoe": 4.0 },
 }
 
 # Enemies
 enum EnemyType { INFANTRY, SCOUT_DOG, FLAMETHROWER }
 
 const ENEMY_DATA: Dictionary = {
-	EnemyType.INFANTRY:     { "hp": 30, "damage": 15, "speed": 40.0, "appear_day": 1, "name": "Lính bộ binh" },
-	EnemyType.SCOUT_DOG:    { "hp": 25, "damage": 10, "speed": 60.0, "appear_day": 5, "detect_range": 5, "name": "Trinh sát + chó" },
-	EnemyType.FLAMETHROWER: { "hp": 50, "damage": 30, "speed": 30.0, "appear_day": 8, "name": "Lính phun lửa" },
+	# speed in m/s, range = firing range in metres, detect_range in cells
+	EnemyType.INFANTRY:     { "hp": 30, "damage": 15, "speed": 2.0, "range": 28.0, "appear_day": 1, "name": "Lính bộ binh", "color": Color("#6b6a3a") },
+	EnemyType.SCOUT_DOG:    { "hp": 25, "damage": 10, "speed": 3.0, "range": 20.0, "appear_day": 5, "detect_range": 5, "name": "Trinh sát + chó", "color": Color("#8a8455") },
+	EnemyType.FLAMETHROWER: { "hp": 50, "damage": 30, "speed": 1.5, "range": 7.0, "appear_day": 8, "name": "Lính phun lửa", "color": Color("#5a4a3a") },
 }
 
 # Traps

@@ -1,0 +1,197 @@
+class_name Enemy
+extends CharacterBody3D
+
+# Surface soldier. PATROL between random points → INVESTIGATE a noise/gunshot → ATTACK when the player is
+# seen. Sight shrinks at night (a lit lamp doubles it, crouching cuts it); hearing scales with the
+# player's noise. During the 5 s ambush window they don't fire back (GDD combat flow).
+# shortcut: steers straight at its target and turns away from entrance holes instead of a navmesh —
+# the surface is flat and open; switch to NavigationAgent3D if obstacles (huts, trees) get collision.
+
+enum State { PATROL, INVESTIGATE, ATTACK }
+
+const GRAVITY: float = 12.0
+const FOV_DOT: float = 0.35            # ~140° field of view
+const SIGHT_DAY: float = 32.0
+const SIGHT_NIGHT: float = 12.0
+const LAMP_SIGHT_FACTOR: float = 2.0   # lit lamp at night
+const CROUCH_SIGHT_FACTOR: float = 0.6
+const CLOSE_SENSE: float = 3.0         # noticed regardless of facing
+const HEARING_PER_NOISE: float = 0.3   # metres of hearing per point of noise (×0.7 at night: GDD)
+const SHOT_COOLDOWN: float = 1.6
+const LOSE_TRACK_SECONDS: float = 4.0
+const LOOK_AROUND_SECONDS: float = 3.0
+const BLEED_DPS: float = 5.0
+const SNIFF_RANGE_CELLS: float = 5.0   # scout dog: GDD "detects tunnel entrances within 5 tiles"
+
+var type: int
+var data: Dictionary
+var hp: float
+var state: State = State.PATROL
+var spawner: EnemySpawner
+var waypoint: Vector3
+var last_known: Vector3
+var rng := RandomNumberGenerator.new()
+var shots_fired: int = 0
+var ai_enabled: bool = true
+
+var _cooldown: float = 0.0
+var _unseen_time: float = 0.0
+var _look_around: float = 0.0
+var _bleed_time: float = 0.0
+var _sniff_timer: float = 0.0
+
+@onready var body_mesh: Humanoid = $Body
+
+func setup(p_type: int, p_spawner: EnemySpawner):
+	type = p_type
+	data = Constants.ENEMY_DATA[type]
+	hp = data["hp"]
+	spawner = p_spawner
+	rng.randomize()
+	body_mesh.set_look("soldier", data["color"])  # uniform shade per enemy type
+	waypoint = spawner.random_patrol_point(rng)
+
+func _physics_process(delta: float):
+	if hp <= 0.0: return
+	_cooldown -= delta
+	if _bleed_time > 0.0:
+		_bleed_time -= delta
+		take_damage(BLEED_DPS * delta)
+		if hp <= 0.0: return
+	if not ai_enabled: return
+	var player := spawner.get_player()
+	_perceive(player, delta)
+	var target := global_position
+	body_mesh.aiming = state == State.ATTACK
+	match state:
+		State.PATROL:
+			target = waypoint
+			if _flat_distance(waypoint) < 1.0:
+				waypoint = spawner.random_patrol_point(rng)
+		State.INVESTIGATE:
+			target = last_known
+			if _flat_distance(last_known) < 1.5:
+				target = global_position
+				_look_around += delta
+				if _look_around > LOOK_AROUND_SECONDS:
+					_back_to_patrol()
+		State.ATTACK:
+			_face(player.global_position - global_position)
+			_try_shoot(player)
+	_move_towards(target, data["speed"], delta)
+	if type == Constants.EnemyType.SCOUT_DOG:
+		_sniff(delta)
+	if global_position.y < -0.6:
+		spawner.on_enemy_fell(self)
+
+func _perceive(player: GameCharacter, delta: float):
+	if player == null:
+		if state == State.ATTACK: _lose_track()
+		return
+	var to := player.global_position - global_position
+	var d := to.length()
+	if _can_see(player, to, d):
+		last_known = player.global_position
+		_unseen_time = 0.0
+		state = State.ATTACK
+		return
+	if state == State.ATTACK:
+		_unseen_time += delta
+		if _unseen_time > LOSE_TRACK_SECONDS:
+			_lose_track()
+	if state != State.ATTACK and d < spawner.hearing_radius():
+		hear(player.global_position)
+
+# Something worth checking at `pos` (noise, gunshot nearby)
+func hear(pos: Vector3):
+	last_known = pos
+	if state != State.ATTACK:
+		state = State.INVESTIGATE
+		_look_around = 0.0
+
+func _can_see(player: GameCharacter, to: Vector3, d: float) -> bool:
+	if player.global_position.y < -1.5: return false  # down in the tunnels
+	var sight := SIGHT_NIGHT if spawner.is_night() else SIGHT_DAY
+	if spawner.is_night() and spawner.play.lamp_on:
+		sight *= LAMP_SIGHT_FACTOR
+	if player.crouching:
+		sight *= CROUCH_SIGHT_FACTOR
+	if d > sight: return false
+	var forward := global_transform.basis.z
+	if d > CLOSE_SENSE and forward.dot(Vector3(to.x, 0, to.z).normalized()) < FOV_DOT:
+		return false
+	var query := PhysicsRayQueryParameters3D.create(
+		global_position + Vector3(0, 1.6, 0), player.global_position + Vector3(0, 1.2, 0), 1,
+		[get_rid(), player.get_rid()])
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+func _try_shoot(player: GameCharacter):
+	if spawner.combat.ambush_active: return  # GDD: 5 s before they return fire
+	if _cooldown > 0.0 or global_position.distance_to(player.global_position) > data["range"]: return
+	_cooldown = SHOT_COOLDOWN
+	shots_fired += 1
+	Effects.muzzle_flash(get_parent(), global_position + Vector3(0, 1.3, 0) + global_transform.basis.z * 0.6)
+	Effects.sound(get_parent(), global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT, GameAudio.SURFACE_BUS, -2.0)
+	var chance := 0.5
+	if player.crouching: chance *= 0.6
+	if spawner.is_night(): chance *= 0.75
+	chance *= 1.0 - 0.05 * player.stats.stealth
+	if rng.randf() < chance:
+		spawner.combat.damage_player(data["damage"], "Bị lửa thiêu" if type == Constants.EnemyType.FLAMETHROWER else "Trúng đạn")
+
+func _move_towards(target: Vector3, speed: float, delta: float):
+	var to := target - global_position
+	to.y = 0.0
+	var move := Vector3.ZERO
+	if to.length() > 0.5:
+		var dir := to.normalized()
+		if _hole_ahead(dir):
+			_back_to_patrol()  # lost the trail at a hole / don't walk into tunnels
+		else:
+			move = dir * speed
+			if state != State.ATTACK:
+				_face(dir)
+	velocity.x = move.x
+	velocity.z = move.z
+	velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+	move_and_slide()
+
+func _hole_ahead(dir: Vector3) -> bool:
+	var g := spawner.world_grid
+	return g.is_walkable(g.world_to_cell(global_position + dir * 1.0 - Vector3(0, 0.1, 0)))
+
+func _sniff(delta: float):
+	_sniff_timer -= delta
+	if _sniff_timer > 0.0: return
+	_sniff_timer = 1.0
+	for e in spawner.world_grid.entrances:
+		if e in spawner.detected_entrances: continue
+		var centre := spawner.world_grid.cell_to_world(e)
+		if Vector2(centre.x - global_position.x, centre.z - global_position.z).length() < SNIFF_RANGE_CELLS * Constants.CELL_SIZE:
+			spawner.on_entrance_sniffed(e)
+
+func _face(dir: Vector3):
+	if Vector2(dir.x, dir.z).length() > 0.01:
+		rotation.y = atan2(dir.x, dir.z)
+
+func _flat_distance(p: Vector3) -> float:
+	return Vector2(p.x - global_position.x, p.z - global_position.z).length()
+
+func _lose_track():
+	state = State.INVESTIGATE
+	_look_around = 0.0
+
+func _back_to_patrol():
+	state = State.PATROL
+	waypoint = spawner.random_patrol_point(rng)
+
+func take_damage(amount: float):
+	if hp <= 0.0: return
+	hp -= amount
+	body_mesh.flash()
+	if hp <= 0.0:
+		EventBus.enemy_killed.emit(self)
+		queue_free()
+
+func apply_bleed(seconds: float):
+	_bleed_time = maxf(_bleed_time, seconds)

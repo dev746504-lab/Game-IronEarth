@@ -1,0 +1,42 @@
+extends Node
+
+# Entry scene: main menu ↔ game world. Games started here save and record to the memorial wall.
+
+const GAME_WORLD_PATH := "res://scenes/game/game_world.tscn"
+
+var world: Node
+
+@onready var menu: MainMenu = $UI/MainMenu
+
+func _ready():
+	menu.new_game_pressed.connect(start_game)
+	menu.continue_pressed.connect(func(): start_game(true))
+	_refresh_continue()
+
+func start_game(from_save: bool = false):
+	_close_world()
+	GameManager.record_memorial = true
+	SaveManager.enabled = true
+	if not from_save:
+		SaveManager.delete_save()  # a new run replaces the old one
+	world = load(GAME_WORLD_PATH).instantiate()
+	world.load_from_save = from_save
+	world.restart_requested.connect(start_game)
+	world.menu_requested.connect(show_menu)
+	add_child(world)
+	menu.visible = false
+
+func show_menu():
+	_close_world()
+	menu.visible = true
+	_refresh_continue()
+
+func _refresh_continue():
+	menu.continue_button.disabled = not SaveManager.has_save()
+
+func _close_world():
+	get_tree().paused = false
+	if world:
+		remove_child(world)  # out of the tree now; freed after the current (button) callback returns
+		world.queue_free()
+		world = null

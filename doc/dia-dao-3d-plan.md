@@ -1,0 +1,149 @@
+# Địa Đạo: Iron Earth — 3D Technical Plan
+
+> **Single source of truth for the MVP.** Supersedes `dia-dao-technical-plan.md` (2D pixel-art plan),
+> whose game rules (stats, soil, rooms, weapons, enemies, 15-day MVP) still apply unless changed here.
+> Game design source: *Địa Đạo Iron Earth — Game Design Document.docx* (English), except the 2D/pixel-art parts.
+
+## 1. Why 3D
+
+The goal is **"cảm giác chân thật"** — the player should feel physically present in the tunnels:
+dark, cramped, enemy footsteps overhead, then surfacing into real-looking rice fields and jungle at night.
+Inspired by the feel of realistic military shooters; **not** copying any specific game's look, UI or characters.
+
+Realism budget, in order of value per effort: **lighting & darkness → sound → camera closeness → models/textures.**
+
+## 2. Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Engine | Godot 4.7, GDScript, **Mobile** renderer | Already installed and used; Mobile renderer is the realistic ceiling for mid-range Android |
+| Orientation | **Landscape** 1280×720 base, `expand` | Shooter-style touch controls need landscape |
+| Game modes | **Day = Command mode**, **Night = Play mode** | Day: manage squad top-down; night: become one fighter for immersion |
+| World | 3D grid, cell = **2 m** cube, 32×32 cells × **6 depth layers** | Reuses grid logic, cheap on mobile, easy tap-to-cell in command mode |
+| Underground pathfinding | `AStar3D` over dug cells (`WorldGrid.astar`) | No navmesh rebakes when digging |
+| Surface movement (night) | `CharacterBody3D` + `NavigationRegion3D` for enemies | Free 3D movement where it matters |
+| Command view | Tilted perspective camera + **layer cutaway** (hide layers above the viewed one) | See tunnels through the earth |
+| Play view | Third-person over-the-shoulder, virtual joystick + look drag + fire/crouch buttons | "Being there" |
+| Save | JSON via `FileAccess` (seed + changed cells + squad + stats), temp-file + rename | Unchanged from 2D plan |
+| Targets | **30 FPS** mid-range Android, **APK < 150 MB** | Realistic 3D can't meet the 2D plan's 60 FPS / 50 MB |
+
+## 3. Coordinates
+
+- Cell `Vector3i(x, y, z)`: x/z horizontal, **y = depth layer, 0 = surface layer, grows downward**.
+- World centre of a cell: `((x+0.5)·2, −(y+0.5)·2, (z+0.5)·2)` → the ground surface is world `y = 0`.
+- Digging a layer-0 cell makes a tunnel **entrance**.
+- Rooms: 3×3 footprint on x/z within one layer.
+
+## 4. Structure (what exists so far)
+
+```
+project.godot
+src/autoload/constants.gd        # class_name Constants (not autoload); grid + game data
+src/autoload/event_bus.gd        # autoload EventBus (cell_dug carries ORIGINAL soil)
+src/world/grid/world_grid.gd     # WorldGrid: cells, generate(seed), dig, rooms, AStar3D
+src/world/grid/world_renderer.gd # WorldRenderer: noise-displaced chunk meshes + trimesh collision, cutaway
+src/input/command_camera.gd      # CommandCamera: pan / pinch (wheel on desktop)
+src/input/touch_input.gd         # TouchInput: tap / long-press → cell on viewed layer
+src/world/game_world.gd          # wires everything, starting base, layer ▲/▼ buttons
+src/autoload/game_manager.gd     # autoload GameManager: resources, can_afford/spend/add, dig yields
+src/world/rooms/room_manager.gd  # RoomManager: placement ghost, place(), room visuals, cutaway visibility
+src/ui/menus/build_menu.gd       # BuildMenu: room buttons with costs
+src/survival/day_night_cycle.gd  # DayNightCycle: time, hour/day signals, sun/moon/sky lighting
+src/survival/survival_manager.gd # SurvivalManager: 6 stats, daily/hourly rules, forage loot
+src/ui/hud/hud.gd                # SurvivalHud: day/clock + stat bars
+src/input/play_controller.gd     # PlayController: TPS camera rig, joystick/look input, noise, exposure, lamp
+src/ui/hud/joystick_visual.gd    # draws the virtual joystick
+src/world/surface_scenery.gd     # ground, rice paddy, tree line, world walls (placeholder meshes)
+src/world/loot_manager.gd        # daily loot spots + pickup
+src/world/game_audio.gd          # GameAudio: ambience + Surface bus low-pass underground
+src/characters/humanoid.gd       # Humanoid: jointed procedural figure + animation + footstep/dig sounds
+assets/shaders/foliage.gdshader  # alpha-cut cards with wind sway
+assets/audio/sfx/*.wav           # synthesized by tools/gen_sfx.py (replace with recordings anytime)
+src/enemies/enemy.gd             # Enemy: patrol/investigate/attack AI, senses, shooting, dog sniffing
+src/enemies/enemy_spawner.gd     # EnemySpawner: daily escalation, alerts, raids (bombs + reinforcements)
+src/combat/combat_manager.gd     # CombatManager: player weapons, ambush window, explosions, player damage
+src/combat/trap_manager.gd       # TrapManager: punji/tripwire placement and triggering
+src/combat/effects.gd            # explosion + muzzle flash (light + glow placeholder)
+src/main.gd + scenes/main.tscn   # entry: main menu ↔ game world (restart / back to menu)
+src/ui/menus/main_menu.gd        # MainMenu: title, buttons, memorial panel
+src/ui/menus/game_over_screen.gd # GameOverScreen: win/lose overlay (runs while paused)
+src/ui/menus/pause_menu.gd       # PauseMenu: Chơi tiếp / Lưu và về menu
+src/autoload/save_manager.gd     # autoload SaveManager: JSON slot IO (GameWorld builds/applies the data)
+scenes/characters/enemy.tscn     # capsule + rifle placeholder, collision layer 4
+src/characters/character_data.gd # CharacterStats (Resource)
+src/characters/character.gd      # GameCharacter: path following + dig timer
+src/characters/squad_manager.gd  # SquadManager: starting squad, command_cell(), cutaway visibility
+scenes/characters/character.tscn # capsule placeholder + Label3D name
+tests/test_squad.*               # squad command tests (movement simulated manually)
+tests/test_rooms.*               # resources + room placement tests
+tests/test_survival.*            # day/night + stats + forage + death tests
+tests/test_play.*                # Play mode with real physics: walls, climb out, noise, loot, exit
+tests/test_combat.*              # weapons, ambush window, hearing, traps, dog, raid bombs, player death, forage danger
+tests/test_game_flow.*           # menu → game → win → restart → lose → menu, leader, memorial, pause → save → continue (own test files)
+tests/test_save.*                # full save → load round-trip, auto-save, corrupt/version, game-over delete (own test file)
+scenes/game/game_world.tscn      # + WorldEnvironment (sky, fog, ACES) + sun with shadows
+tests/test_world_grid.*          # unit tests (headless)
+tests/visual_check.*             # screenshot scene: dug tunnel + cutaway layer
+assets/models/, assets/textures/ # Phase 9
+```
+
+Remaining folders from the 2D structure are reused as-is (`characters/`, `enemies/`, `combat/`, `survival/`, `ui/`, `data/`); `assets/sprites/` keeps only UI icons.
+
+## 5. Phases
+
+| # | Phase | Deliverable / test |
+|---|---|---|
+| 1 ✅ | **Foundation** | 3D grid, layered cutaway render, command camera, tap → cell (debug: tap digs), lighting/env |
+| 2 ✅ | **Squad + digging (command)** | New game carves an entrance + 3×3 chamber on layer 1. 3 characters (capsules + name labels). Tap undug cell → idle character with the shortest AStar3D path walks beside it and digs (timer = soil time × 2/(1+dig_speed)); tap dug cell → nearest idle walks there. A cell can't be assigned twice. Characters above the cutaway layer are hidden |
+| 2.5 ✅ | **Realism pass v1** (pulled forward from Phase 9) | Poly Haven CC0 PBR soil textures, world-space triplanar (cells blend into one mass); soil generated in noise veins instead of per-cell random; HDRI sky, AgX tonemap, glow, warm low sun. Still to do for realism: smooth/rough tunnel geometry instead of cubes, vegetation, character models |
+| 3 ✅ | **Rooms + resources** | `GameManager` autoload inventory (start: 80 wood, 20 clay, 10 cloth…; digging clay +2 clay); resource bar; "Xây phòng" menu with costs (disabled if unaffordable); placement: tap → green/red ghost centred on the tap → "Xây ở đây" / "Hủy". Rooms only underground (layer ≥ 1), on fully dug 3×3, no overlap. Placeholder block + amber name per room. Long-press context menu (reinforce/trap) deferred to the phases that add those |
+| 4 ✅ | **Day/night + survival** | 2-min days (06:00–18:00 day, then night), hourly ticks; sun arc → moonlight, sky/ambient/fog follow daylight. 6 stats in `SurvivalManager`: daily food −10/water −15 per living character, morale −5 (+5 with sleeping quarters), exposure −5 (+10 smoke without a kitchen); hourly air +10 if entrances ≥ ⌈tunnel cells/10⌉ else −5; damage at 0 food/water and air < 20; storage +50 food cap. Night "Đi kiếm ăn": nearest idle character walks to an entrance, is away 8 s, returns with food/water/wood/bamboo, exposure +16−2×stealth. Exposure 100 → raid signal, reset 40. HUD: day/clock + coloured stat bars; status toasts (critical stat, death, raid, impossible command). Death = hidden + excluded (memorial in Phase 7); all dead → game_over(false); day 16 → game_over(true). Dusk → Play-mode prompt moves to Phase 5 |
+| 5 ✅ | **Play mode (night)** | "Vào vai" (night only; picks the stealthiest idle character) → third-person SpringArm camera (pulls in at walls; body hidden when < 0.9 m → first-person in tight spots). Left half = virtual joystick, right half = drag to look; WASD/Space for desktop. Soil GridMaps have collision; gravity; "Leo" climbs shafts and out of entrances. "Ngồi" (slower, quieter), "Đèn" oil lamp with shadows; underground the sky/ambient light fades out so only lamps light tunnels. Noise 0–100 (walk 35, crouch 12, climb 20, +25 lamp on surface); on the surface noise raises exposure (×3 in daylight). Surface: ground to the horizon, flooded rice paddy east, tree line, invisible walls. 6 loot spots per day (rice/water/scrap) with labels within 8 m; "Nhặt" within 1.8 m. "Đổi người", "Về chỉ huy" (only from inside a dug cell). Dusk/dawn status prompts |
+| 6 ✅ | **Enemies + combat** | Escalation (latest phase whose start ≤ day): day 1 infantry 2–3, day 5 + scout dogs 3–5, day 8 + flamethrowers 4–7; they enter from the tree line. Enemy AI: PATROL → INVESTIGATE (heard: radius = noise × 0.3 m, ×0.7 at night; or a gunshot within 45 m) → ATTACK (seen: 32 m day / 12 m night, ×2 with lamp, ×0.6 crouched, 140° FOV, line-of-sight ray); shots every 1.6 s, hit chance 50% × crouch 0.6 × night 0.75 × (1 − 0.05·stealth). Straight-line steering that turns away from entrance holes (no navmesh: flat open surface). Scout dog sniffs entrances within 5 cells → exposure +10 once per entrance per day. Player weapons: spear (2.2 m, silent), SKS (crosshair ray, 45 m, 1 ammo, exposure +15), grenade (lands at crosshair ground point, 1 s fuse, 4 m blast, exposure +20, hurts the player too); damage × (0.8 + 0.1·combat). Ambush: first loud shot while no enemy is attacking → 5 s window, 2× damage, enemies hold fire; silent spear kills on unaware enemies also 2×. Traps (surface only, not on entrances): punji 10 bamboo → 30 + bleeding 5/s for 4 s; tripwire 1 grenade + 5 wire → 80 blast 3.5 m. Raid at exposure 100: 4 infantry near the entrances + 6 bombs over the tunnel area: 40 damage within 3 m on layers 0–1, layer 2+ safe, 60 to a player caught on the surface. Foragers returning with a patrol within 15 m of the entrance take 20 damage. Kill → morale +15 |
+| 7 ✅ | **Permadeath + win/lose + menu** | `main.tscn` is the entry scene: menu (Chơi mới / Tiếp tục — disabled until Phase 8 / Tưởng niệm) on a darkened laterite texture. Deaths record a cause (đói, khát, ngạt thở, trúng đạn, bom, lửa, lựu đạn). Leader (Ba Mười) death: morale −30 instead of −20, highest remaining combat skill takes over. End screen (win at day 16 = survived 15 days / lose when all are dead) pauses the game, lists survivors and this run's fallen, "Chơi lại" / "Về menu". Memorial wall: `user://memorial.json` (temp file + rename), newest first, kept across playthroughs; only games started from the menu record (tests/scenes run alone don't). Per-character inventory drop deferred: there is no per-character inventory |
+| 8 ✅ | **Save/load** | `SaveManager` autoload: one JSON slot `user://save.json`, version-checked, temp file + rename, corrupt/other-version → treated as no save. Saved: seed (undug soil regenerates), dug cells (entrance/reinforcement), rooms, surface traps, 6 stats, resources, squad (hp, stamina, alive, leader, death cause, cell — someone outside goes back to an entrance), day + time, this run's fallen, sniffed entrances, weapon. Loading reopens cells silently (no yields/signals) before rendering; patrols and loot respawn fresh. Auto-save every morning; ‖ button → pause menu (Chơi tiếp / Lưu và về menu); app backgrounded / Android back → save + pause (GDD auto-pause). "Tiếp tục" on the menu when a save exists; "Chơi mới" replaces it; game over deletes it. Only games started from the menu save (tests/scenes alone never write) |
+| 9 ✅ | **Realism art pass** | Earth is meshed, not GridMap boxes: only exposed faces (tunnel walls/floors/ceilings, map edge, layer caps), each a 3×3 grid displaced by world-space noise (±0.22 m sideways, ±0.06 m vertically; shared vertices move together → watertight; ground edge pinned flat to meet the outer slabs); 8×8-cell chunks per layer, rebuilt around each dug cell; trimesh collision from the same meshes. People: jointed `Humanoid` (procedural walk / dig / aim / crouch) — guerrillas in black áo bà ba with nón lá and a scarf in their colour, soldiers in uniform shade per type with helmet and rifle; hit flash. Foliage: rice and tree canopies are crossed alpha cards with textures painted at startup + wind-sway shader. Audio: synthesized WAVs (`tools/gen_sfx.py`): footsteps per foot plant, dig per hoe stroke (clink in rock/laterite), gunshots, explosions; 3D positional; crickets at night, wind by day; a "Surface" bus low-passes surface sounds as the player goes underground. Explosions get smoke particles. Measured on desktop: world build 0.6 s, dig rebuild ~10 ms, first view of a layer ~40 ms |
+| 10 ◐ | **Perf + release** | Done: humanoids merged to 9 vertex-coloured meshes / 1 material each; earth draws only the cutaway layer + 2 below (Play: player's layer ±1); cutaway caps below ground don't cast shadows; sun/moon 2 shadow splits; oil lamp dual-paraboloid shadow; rice in 8 m MultiMesh tiles with a 45 m visibility range; mobile overrides (2048 shadow maps, hard shadow filter, 0.8 3D render scale, no MSAA); soil textures VRAM-compressed with mipmaps (normal maps flagged); ETC2/ASTC; debug-build overlay (fps · draws · tris). Desktop: play 113–121 fps, ~120–180 draw calls, ~155k primitives (was ~330k). Android debug APK builds: arm64-v8a, 47 MB, signed with the debug key, target SDK 36. Not done: measuring on a real phone, a release keystore, Play Console upload |
+
+## 6. Building the Android APK
+
+Toolchain on this Mac (installed in Phase 10): JDK 17 `/opt/homebrew/opt/openjdk@17`, Android SDK `/opt/homebrew/share/android-commandlinetools` (platform-tools, build-tools 35.0.0), Godot export templates 4.7.2 (Android only), debug keystore `~/.android/debug.keystore`. Godot's editor settings point at these.
+
+```bash
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+godot --headless --path . --import
+godot --headless --path . --export-debug "Android" build/dia-dao.apk   # preset in export_presets.cfg
+adb install -r build/dia-dao.apk                                        # with a phone connected (USB debugging on)
+```
+
+Release builds need your own release keystore (never commit it) set in the export preset, then `--export-release`.
+
+## 7. Running checks
+
+```bash
+godot --headless --path . --import                                            # once, after adding files
+godot --headless --path . --quit-after 600 res://tests/test_world_grid.tscn   # prints PASS
+godot --headless --path . --quit-after 600 res://tests/test_squad.tscn        # prints PASS
+godot --headless --path . --quit-after 600 res://tests/test_rooms.tscn        # prints PASS
+godot --headless --path . --quit-after 600 res://tests/test_survival.tscn     # prints PASS
+godot --headless --path . --quit-after 3000 res://tests/test_play.tscn        # prints PASS (real physics, ~10 s)
+godot --headless --path . --quit-after 6000 res://tests/test_combat.tscn      # prints PASS (real physics, ~20 s)
+godot --headless --path . --quit-after 1200 res://tests/test_game_flow.tscn   # prints PASS
+godot --headless --path . --quit-after 1200 res://tests/test_save.tscn        # prints PASS
+godot --path . res://tests/render_probe.tscn                                 # draw calls / primitives / fps for 4 views
+godot --path . --write-movie /tmp/f.png --fixed-fps 30 --quit-after 8 res://tests/visual_check.tscn -- 2   # screenshot of layer 2 (args: <layer> [rooms|play-under|play-surface|play-combat|gameover|pause|-] [time 0–1]; in zsh expand a variable holding them with ${=var})
+```
+
+## 8. Gotchas
+
+1. Don't name classes after built-ins (`TileData`, `Resource`…). `Constants` uses `class_name`, not autoload.
+2. GridMap y grows **up**; our layers grow **down** → map y = `-layer - 1`.
+3. `==` binds tighter than `as` in GDScript: `a == (b as T)`.
+4. A script parse error stops `quit()` from running → always pass `--quit-after` to headless test runs.
+5. In tests, drive Play-mode movement through the joystick (`play._joy_vector` with `play._yaw = 0`): PlayController overwrites `character.move_dir` every frame.
+6. Physics-frame awaits don't guarantee a `_process` ran (frames can batch): wait `process_frame` before checking values computed in `_process` (e.g. noise). Give test enemies a waypoint pointing away from the player, or patrol turns them towards it.
+7. Controls created in code under a CanvasLayer need `set_anchors_and_offsets_preset(PRESET_FULL_RECT)` (anchors alone leave them 0×0).
+8. A game_over raised inside a character_died handler fires before other listeners of the same death have run: defer end-of-game UI.
+9. Earth faces must all use the same subdivision and world-position displacement, or neighbouring faces crack.
+10. Textures loaded at runtime aren't auto-detected as 3D: set their `.import` to VRAM compressed + mipmaps (normal maps flagged) or they ship uncompressed.
+11. Realistic assets are the bottleneck, not code: budget for buying/collecting assets in Phase 9.

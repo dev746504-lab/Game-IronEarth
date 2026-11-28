@@ -1,14 +1,418 @@
-extends Node2D
+extends Node3D
 
-var load_from_save: bool = false  # used from Phase 7
+signal restart_requested
+signal menu_requested
 
-@onready var tile_grid: TileGrid = $TileGrid
-@onready var grid_renderer: GridRenderer = $TileGrid/GridRenderer
+var load_from_save: bool = false  # used from Phase 8
+
+@onready var world_grid: WorldGrid = $WorldGrid
+@onready var renderer: WorldRenderer = $WorldGrid/WorldRenderer
+@onready var rooms: RoomManager = $Rooms
+@onready var squad: SquadManager = $Squad
+@onready var cycle: DayNightCycle = $DayNightCycle
+@onready var survival: SurvivalManager = $SurvivalManager
+@onready var command_camera: CommandCamera = $CommandCamera
 @onready var touch_input: TouchInput = $TouchInput
+@onready var layer_label: Label = $UI/LayerLabel
+@onready var resource_label: Label = $UI/ResourceLabel
+@onready var build_button: Button = $UI/BuildButton
+@onready var build_menu: BuildMenu = $UI/BuildMenu
+@onready var confirm_bar: Control = $UI/ConfirmBar
+@onready var confirm_button: Button = $UI/ConfirmBar/Confirm
+@onready var forage_button: Button = $UI/ForageButton
+@onready var status_label: Label = $UI/StatusLabel
+@onready var play: PlayController = $PlayController
+@onready var loot: LootManager = $Loot
+@onready var spawner: EnemySpawner = $Enemies
+@onready var combat: CombatManager = $Combat
+@onready var traps: TrapManager = $Traps
+@onready var weapon_button: Button = $UI/PlayHud/WeaponButton
+@onready var play_button: Button = $UI/PlayButton
+@onready var play_hud: Control = $UI/PlayHud
+@onready var loot_button: Button = $UI/PlayHud/LootButton
+@onready var exit_button: Button = $UI/PlayHud/ExitButton
+@onready var crouch_button: Button = $UI/PlayHud/CrouchButton
+@onready var noise_bar: ProgressBar = $UI/PlayHud/NoiseBar
+
+var _status_timer: SceneTreeTimer
+var _command_controls: Array[Control] = []  # hidden while in Play mode
+var _fallen: Array[Dictionary] = []          # this run, for the end screen
+var _game_over: bool = false
+var game_over_screen: GameOverScreen
+var pause_menu: PauseMenu
 
 func _ready():
-	tile_grid.generate(randi())  # Phase 7: use the saved seed when load_from_save
-	grid_renderer.render_full_grid()
-	# Phase 1 debug only; Phase 2 replaces this with "character walks there and digs"
-	touch_input.tile_tapped.connect(func(pos: Vector2i): print("tap ", pos))
-	touch_input.tile_long_pressed.connect(func(pos: Vector2i): print("long press ", pos))
+	_wire_systems()
+	var data: Dictionary = SaveManager.load_game() if load_from_save else {}
+	if data.is_empty():
+		_start_new_game()
+	else:
+		_restore(data)
+	$UI/SurvivalHud.setup(survival, cycle)
+	loot.respawn()
+	spawner.spawn_for_day(cycle.current_day)
+
+	$UI/LayerUp.pressed.connect(func(): set_view_layer(renderer.view_layer - 1))
+	$UI/LayerDown.pressed.connect(func(): set_view_layer(renderer.view_layer + 1))
+	build_button.pressed.connect(func(): build_menu.visible = not build_menu.visible)
+	build_menu.room_chosen.connect(_on_room_chosen)
+	confirm_button.pressed.connect(_on_confirm_room)
+	$UI/ConfirmBar/Cancel.pressed.connect(_end_placement)
+	touch_input.cell_tapped.connect(_on_cell_tapped)
+	forage_button.pressed.connect(_on_forage)
+	EventBus.phase_changed.connect(_on_phase_changed)
+	play_button.pressed.connect(func(): enter_play())
+	$UI/PlayHud/ClimbButton.button_down.connect(func(): play.climb_button_held = true)
+	$UI/PlayHud/ClimbButton.button_up.connect(func(): play.climb_button_held = false)
+	crouch_button.toggled.connect(func(on: bool): if play.is_active(): play.character.crouching = on)
+	$UI/PlayHud/LampButton.toggled.connect(play.set_lamp)
+	loot_button.pressed.connect(_on_loot)
+	$UI/PlayHud/SwitchButton.pressed.connect(_switch_character)
+	exit_button.pressed.connect(exit_play)
+	$UI/PlayHud/FireButton.pressed.connect(func(): _status_if(combat.fire()))
+	weapon_button.pressed.connect(combat.cycle_weapon)
+	$UI/PlayHud/PunjiButton.pressed.connect(func(): _place_trap(Constants.TrapType.PUNJI))
+	$UI/PlayHud/TripwireButton.pressed.connect(func(): _place_trap(Constants.TrapType.TRIPWIRE))
+	EventBus.player_damaged.connect(func(amount: float): show_status("Trúng đạn! −%d máu" % amount))
+	EventBus.entrance_detected.connect(func(_cell): show_status("Chó phát hiện một cửa hầm!"))
+	EventBus.forager_hit.connect(func(c): show_status("%s bị bắn khi về hầm" % c.stats.display_name))
+	EventBus.ambush_started.connect(func(): show_status("Phục kích! 5 giây trước khi địch bắn trả"))
+	EventBus.enemy_killed.connect(func(_e): show_status("Hạ một lính địch"))
+	EventBus.trap_triggered.connect(func(_t, _e): show_status("Bẫy đã sập"))
+	_command_controls = [$UI/LayerUp, $UI/LayerDown, $UI/LayerLabel, build_button, forage_button, play_button]
+	EventBus.stat_critical.connect(func(stat: int): show_status("%s sắp cạn!" % SurvivalManager.STAT_NAMES[stat]))
+	EventBus.exposure_raid_triggered.connect(func(): show_status("Địch phát hiện hầm — càn quét!"))
+	EventBus.character_died.connect(_on_character_died)
+	EventBus.game_over.connect(_on_game_over)
+	squad.leader_changed.connect(func(c): show_status("%s trở thành tổ trưởng" % c.stats.display_name))
+	game_over_screen = GameOverScreen.new()
+	$UI.add_child(game_over_screen)
+	game_over_screen.restart_pressed.connect(restart_requested.emit)
+	game_over_screen.menu_pressed.connect(menu_requested.emit)
+	pause_menu = PauseMenu.new()
+	$UI.add_child(pause_menu)
+	pause_menu.save_and_quit_pressed.connect(_save_and_quit)
+	$UI/PauseButton.pressed.connect(pause_menu.open)
+	EventBus.day_changed.connect(func(_d): save_game.call_deferred())  # auto-save each morning, after the day's updates
+	forage_button.disabled = not cycle.is_night
+	play_button.disabled = not cycle.is_night
+	GameManager.resources_changed.connect(_update_resource_label)
+	_update_resource_label()
+	set_view_layer(1)  # start looking at the squad's chamber
+
+func _wire_systems():
+	$GameAudio.cycle = cycle
+	play.renderer = renderer
+	if OS.is_debug_build():
+		add_child(DebugOverlay.new())
+	survival.squad = squad
+	survival.rooms = rooms
+	survival.world_grid = world_grid
+	survival.spawner = spawner
+	play.survival = survival
+	play.cycle = cycle
+	loot.world_grid = world_grid
+	loot.survival = survival
+	$UI/PlayHud/Joystick.controller = play
+	spawner.world_grid = world_grid
+	spawner.survival = survival
+	spawner.squad = squad
+	spawner.play = play
+	spawner.combat = combat
+	spawner.cycle = cycle
+	combat.play = play
+	combat.spawner = spawner
+	combat.survival = survival
+	traps.spawner = spawner
+	traps.combat = combat
+	traps.world_grid = world_grid
+
+func _start_new_game():
+	world_grid.generate(randi())
+	renderer.render_full_grid()   # must run before any dig: the renderer redraws on cell_dug
+	squad.spawn_squad(world_grid, _carve_starting_base())
+	GameManager.reset()  # after carving: the pre-dug base must not yield clay
+	survival.reset()
+
+# --- Save / load (one slot; SaveManager does the file IO) ---
+
+func save_game() -> bool:
+	if _game_over: return false
+	return SaveManager.save_game(get_save_data())
+
+func get_save_data() -> Dictionary:
+	var cells := []
+	for pos in world_grid.get_dug_cells():
+		var cell := world_grid.get_cell(pos)
+		cells.append([pos.x, pos.y, pos.z, cell.is_entrance, cell.is_reinforced, cell.reinforcement_days])
+	var characters := []
+	for c in squad.characters:
+		characters.append({
+			"id": c.stats.id, "hp": c.stats.hp, "stamina": c.stats.stamina, "alive": c.is_alive,
+			"leader": c.is_leader, "cause": c.last_damage_cause, "cell": _vec_to_array(_safe_cell(c)),
+		})
+	var stats := []
+	for stat in Constants.Stat.values():
+		stats.append(survival.stats[stat])
+	var detected := []
+	for e in spawner.detected_entrances:
+		detected.append(_vec_to_array(e))
+	return {
+		"seed": world_grid.map_seed,
+		"day": cycle.current_day,
+		"time": cycle.time_in_day,
+		"cells": cells,
+		"rooms": rooms.get_save_data(),
+		"traps": traps.get_save_data(),
+		"stats": stats,
+		"resources": GameManager.resources.duplicate(),
+		"characters": characters,
+		"fallen": _fallen.duplicate(),
+		"detected_entrances": detected,
+		"weapon": combat.weapon_index,
+	}
+
+func _restore(data: Dictionary):
+	world_grid.generate(int(data["seed"]))  # same seed → same undug soil
+	for c in data["cells"]:
+		world_grid.restore_dug_cell(Vector3i(int(c[0]), int(c[1]), int(c[2])), c[3], c[4], int(c[5]))
+	renderer.render_full_grid()
+	var start_cells: Array[Vector3i] = []
+	for c in data["characters"]:
+		start_cells.append(_array_to_vec(c["cell"]))
+	squad.spawn_squad(world_grid, start_cells)
+	for i in data["characters"].size():
+		var saved: Dictionary = data["characters"][i]
+		var c := squad.characters[i]
+		c.stats.hp = saved["hp"]
+		c.stats.stamina = saved["stamina"]
+		c.is_leader = saved["leader"]
+		c.last_damage_cause = saved["cause"]
+		if not saved["alive"]:
+			c.restore_dead()
+	for r in data["rooms"]:
+		rooms.restore_room(Vector3i(int(r[0]), int(r[1]), int(r[2])), int(r[3]))
+	for t in data["traps"]:
+		traps._spawn(int(t[0]), Vector3(t[1], t[2], t[3]))
+	GameManager.resources = {}
+	for key in data["resources"]:
+		GameManager.resources[key] = int(data["resources"][key])
+	GameManager.resources_changed.emit()
+	survival.reset()
+	var stat_values: Array = data["stats"]
+	for stat in Constants.Stat.values():
+		survival.stats[stat] = float(stat_values[stat])
+	for f in data["fallen"]:
+		_fallen.append({ "name": f["name"], "day": int(f["day"]), "cause": f["cause"] })
+	for e in data["detected_entrances"]:
+		spawner.detected_entrances.append(_array_to_vec(e))
+	combat.weapon_index = int(data["weapon"])
+	cycle.restore(int(data["day"]), float(data["time"]))
+
+# Where a character should come back: its cell if dug, else the nearest way in (played on the surface)
+func _safe_cell(c: GameCharacter) -> Vector3i:
+	if world_grid.is_walkable(c.cell): return c.cell
+	if not world_grid.entrances.is_empty(): return world_grid.entrances[0]
+	return world_grid.get_dug_cells()[0]
+
+func _vec_to_array(v: Vector3i) -> Array:
+	return [v.x, v.y, v.z]
+
+func _array_to_vec(a: Array) -> Vector3i:
+	return Vector3i(int(a[0]), int(a[1]), int(a[2]))
+
+# Auto-pause + save when the app goes to the background (GDD: incoming call, notification, home button)
+func _notification(what: int):
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_GO_BACK_REQUEST:
+			_auto_pause()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			if OS.has_feature("mobile"):
+				_auto_pause()
+
+func _save_and_quit():
+	save_game()
+	menu_requested.emit()
+
+func _auto_pause():
+	if _game_over or get_tree().paused: return
+	save_game()
+	pause_menu.open()
+
+# New game: an entrance in the middle of the map above a 3×3 chamber on layer 1.
+# Returns the squad's start cells.
+func _carve_starting_base() -> Array[Vector3i]:
+	var cx := Constants.GRID_WIDTH / 2
+	var cz := Constants.GRID_LENGTH / 2
+	world_grid.dig_cell(Vector3i(cx, 0, cz))
+	for x in range(cx - 1, cx + 2):
+		for z in range(cz - 1, cz + 2):
+			world_grid.dig_cell(Vector3i(x, 1, z))
+	return [Vector3i(cx - 1, 1, cz), Vector3i(cx, 1, cz), Vector3i(cx + 1, 1, cz)]
+
+func _on_cell_tapped(cell: Vector3i):
+	if rooms.is_placing():
+		confirm_button.disabled = not rooms.preview_at(cell)
+	elif not squad.command_cell(cell):
+		show_status("Không ai làm được việc này")
+
+func _on_phase_changed(is_night: bool):
+	forage_button.disabled = not is_night
+	play_button.disabled = not is_night
+	if is_night:
+		show_status("Trời tối — có thể vào vai ra ngoài")
+	elif play.is_active() and play.character.is_on_surface():
+		show_status("Trời sáng — mau về hầm!")
+
+func _on_character_died(c: GameCharacter):
+	show_status("%s đã hy sinh" % c.stats.display_name)
+	var entry := { "name": c.stats.display_name, "day": cycle.current_day, "cause": c.last_damage_cause if c.last_damage_cause != "" else "Không rõ" }
+	_fallen.append(entry)
+	var record := entry.duplicate()
+	record["date"] = Time.get_date_string_from_system()
+	GameManager.add_fallen(record)
+	if play.character == c:
+		play.detach(true)
+		_show_command_ui()
+
+func _on_game_over(won: bool):
+	if _game_over: return
+	_game_over = true
+	# Deferred: the last death triggers game_over before this world's own character_died handler records it
+	_show_game_over.call_deferred(won)
+
+func _show_game_over(won: bool):
+	SaveManager.delete_save()  # the run is over: nothing to continue
+	var survivors: Array[String] = []
+	for c in squad.get_alive_characters():
+		survivors.append(c.stats.display_name)
+	# The win fires at the start of day 16, so report the last day survived
+	game_over_screen.show_result(won, mini(cycle.current_day, Constants.MAX_DAYS_MVP), survivors, _fallen)
+	get_tree().paused = true
+
+# --- Play mode ---
+
+func enter_play(c: GameCharacter = null) -> bool:
+	if c == null:
+		c = _pick_player()
+	if c == null:
+		show_status("Không ai rảnh để vào vai")
+		return false
+	_end_placement()
+	build_menu.visible = false
+	for n in _command_controls:
+		n.visible = false
+	play_hud.visible = true
+	crouch_button.set_pressed_no_signal(false)
+	command_camera.set_process_unhandled_input(false)
+	touch_input.set_process_unhandled_input(false)
+	renderer.set_view_layer(0)  # no cutaway while walking around
+	squad.view_layer = 0
+	rooms.set_view_layer(0)
+	play.attach(c)
+	show_status("Vào vai %s" % c.stats.display_name)
+	return true
+
+func exit_play() -> bool:
+	var c := play.character
+	if not play.detach():
+		show_status("Phải ở trong hầm mới về chỉ huy được")
+		return false
+	_show_command_ui()
+	set_view_layer(c.cell.y)
+	return true
+
+func _show_command_ui():
+	play_hud.visible = false
+	for n in _command_controls:
+		n.visible = true
+	command_camera.camera.current = true
+	command_camera.set_process_unhandled_input(true)
+	touch_input.set_process_unhandled_input(true)
+
+# Stealthiest idle character goes first (Hai Lúa is the scout)
+func _pick_player() -> GameCharacter:
+	var best: GameCharacter = null
+	for c in squad.characters:
+		if c.is_idle() and (best == null or c.stats.stealth > best.stats.stealth):
+			best = c
+	return best
+
+func _switch_character():
+	var current := play.character
+	var start := squad.characters.find(current)
+	var next: GameCharacter = null
+	for i in range(1, squad.characters.size()):
+		var c := squad.characters[(start + i) % squad.characters.size()]
+		if c.is_idle():
+			next = c
+			break
+	if next == null:
+		show_status("Không có ai khác rảnh")
+		return
+	if exit_play():
+		enter_play(next)
+
+func _status_if(text: String):
+	if text != "":
+		show_status(text)
+
+func _place_trap(type: int):
+	var forward := -play.camera.global_transform.basis.z
+	show_status(traps.place(type, play.character, forward))
+
+func _on_loot():
+	var spot := loot.nearest_in_range(play.character.global_position)
+	if spot:
+		show_status(loot.collect(spot))
+
+func _process(_delta: float):
+	if not play.is_active(): return
+	var pos := play.character.global_position
+	loot.update_labels(pos)
+	loot_button.disabled = loot.nearest_in_range(pos) == null
+	exit_button.disabled = not world_grid.is_walkable(world_grid.world_to_cell(pos + Vector3(0, 0.5, 0)))
+	noise_bar.value = play.noise_level
+	weapon_button.text = combat.weapon_label()
+
+func _on_forage():
+	var c := squad.send_forager()
+	show_status("%s đi kiếm ăn" % c.stats.display_name if c else "Không ai rảnh để đi")
+
+func show_status(text: String, seconds: float = 2.5):
+	status_label.text = text
+	_status_timer = get_tree().create_timer(seconds)
+	var timer := _status_timer
+	timer.timeout.connect(func(): if _status_timer == timer: status_label.text = "")
+
+func _on_room_chosen(room_type: int):
+	build_menu.visible = false
+	build_button.visible = false
+	rooms.begin_placement(room_type)
+	confirm_button.disabled = true  # until a valid spot is tapped
+	confirm_bar.visible = true
+
+func _on_confirm_room():
+	if rooms.confirm_placement():
+		_end_placement()
+
+func _end_placement():
+	rooms.cancel_placement()
+	confirm_bar.visible = false
+	build_button.visible = true
+
+func _update_resource_label():
+	var parts: PackedStringArray = []
+	for key in GameManager.RESOURCE_NAMES:
+		var label_name: String = GameManager.RESOURCE_NAMES[key]
+		parts.append("%s %d" % [label_name[0].to_upper() + label_name.substr(1), GameManager.resources.get(key, 0)])
+	resource_label.text = "  ·  ".join(parts)
+
+func set_view_layer(layer: int):
+	renderer.set_view_layer(layer)
+	var shown := renderer.view_layer
+	command_camera.set_focus_layer(shown)
+	touch_input.view_layer = shown
+	squad.view_layer = shown
+	rooms.set_view_layer(shown)
+	layer_label.text = "Mặt đất" if shown == 0 else "Tầng -%d" % shown

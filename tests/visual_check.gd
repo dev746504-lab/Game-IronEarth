@@ -1,0 +1,69 @@
+extends Node
+# Renders the game world with a dug tunnel and the cutaway on a given layer, for screenshot checks:
+#   godot --path . --write-movie out.png --fixed-fps 30 --quit-after 10 res://tests/visual_check.tscn -- 2
+
+func _ready():
+	var world = load("res://scenes/game/game_world.tscn").instantiate()
+	add_child(world)
+	var g: WorldGrid = world.world_grid
+	# Entrance shaft down to layer 2, then an L-shaped tunnel and a 3×3 room
+	for y in range(0, 3):
+		g.dig_cell(Vector3i(16, y, 16))
+	for x in range(16, 24):
+		g.dig_cell(Vector3i(x, 2, 16))
+	for z in range(16, 22):
+		g.dig_cell(Vector3i(23, 2, z))
+	for x in range(12, 15):
+		for z in range(12, 15):
+			g.dig_cell(Vector3i(x, 2, z))
+	g.dig_cell(Vector3i(15, 2, 13))
+	g.dig_cell(Vector3i(15, 2, 16))
+	g.dig_cell(Vector3i(15, 2, 15))
+	g.dig_cell(Vector3i(15, 2, 14))
+	var args := OS.get_cmdline_user_args()
+	world.set_view_layer(int(args[0]) if args.size() > 0 else 0)
+	# Optional 2nd arg "rooms": a built storage room and a red (invalid) placement ghost
+	if args.size() > 1 and args[1] == "rooms":
+		var cx := Constants.GRID_WIDTH / 2
+		var cz := Constants.GRID_LENGTH / 2
+		world.rooms.place(Vector3i(cx - 1, 1, cz - 1), Constants.RoomType.STORAGE)
+		world._on_room_chosen(Constants.RoomType.SLEEPING)
+		world._on_cell_tapped(Vector3i(cx + 3, 1, cz))
+	# Optional 3rd arg: time of day 0–1 (0.25 = noon, 0.75 = midnight), frozen
+	if args.size() > 2:
+		world.cycle.is_paused = true
+		world.cycle.time_in_day = float(args[2])
+		world.cycle.advance(0.0)
+	# 2nd arg "play-under" / "play-surface": Play mode in the chamber, or at the east edge looking at the paddy
+	if args.size() > 1 and args[1].begins_with("play"):
+		world.enter_play()
+		var c: GameCharacter = world.play.character
+		if args[1] == "play-surface":
+			c.global_position = Vector3(58, 0.2, 30)
+			world.play._yaw = -PI / 2  # look east
+			world.play._pitch = -0.15
+		else:
+			world.play._yaw = PI * 0.75
+	# 2nd arg "play-combat": surface view east with three soldiers ahead, a punji trap and an explosion
+	if args.size() > 1 and args[1] == "play-combat":
+		world.enter_play()
+		var p: GameCharacter = world.play.character
+		p.global_position = Vector3(58, 0.2, 30)
+		world.play._yaw = -PI / 2
+		world.play._pitch = -0.12
+		for e in world.spawner.enemies.duplicate():
+			e.queue_free()
+		for i in 3:
+			var e: Enemy = world.spawner.spawn(Constants.EnemyType.INFANTRY, Vector3(68 + i * 4, 0.1, 26 + i * 4))
+			e.ai_enabled = false
+			e.rotation.y = -PI / 2
+		world.traps._spawn(Constants.TrapType.PUNJI, Vector3(61, 0, 30))
+		Effects.explosion(world, Vector3(78, 0, 36))
+	# 2nd arg "gameover": two fallen, then the lose screen
+	if args.size() > 1 and args[1] == "gameover":
+		world.squad.characters[0].take_damage(1000.0, "Trúng đạn")
+		world.squad.characters[1].take_damage(1000.0, "Bom")
+		world.squad.characters[2].take_damage(1000.0, "Chết khát")
+	# 2nd arg "pause": the pause menu over the game
+	if args.size() > 1 and args[1] == "pause":
+		world.pause_menu.open()

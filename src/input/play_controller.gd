@@ -1,0 +1,163 @@
+class_name PlayController
+extends Node3D
+
+# Play mode: this node is the camera's yaw pivot following the controlled character; its SpringArm3D
+# child pitches and pulls the camera in when walls are close (tight tunnels → camera hugs the back).
+# Left half of the screen = virtual joystick, right half = drag to look. WASD/Space/C for desktop testing.
+
+const JOY_RADIUS: float = 90.0
+const LOOK_SENSITIVITY: float = 0.006
+const CAMERA_HEIGHT: float = 1.5
+const CROUCH_CAMERA_HEIGHT: float = 1.0
+const NOISE_WALK: float = 35.0
+const NOISE_CROUCH: float = 12.0
+const NOISE_CLIMB: float = 20.0
+const NOISE_LAMP_ON_SURFACE: float = 25.0
+const EXPOSURE_PER_NOISE_SECOND: float = 0.004  # on the surface at night; ×3 in daylight
+const UNDERGROUND_DEPTH_FOR_DARK: float = 1.5     # metres below ground until the sky light is fully gone
+
+var character: GameCharacter
+var survival: SurvivalManager
+var cycle: DayNightCycle
+var lamp_on: bool = true
+var noise_level: float = 0.0
+var climb_button_held: bool = false
+
+var _yaw: float = 0.0
+var _pitch: float = -0.3
+var _joy_index: int = -1
+var _joy_origin: Vector2 = Vector2.ZERO
+var _joy_vector: Vector2 = Vector2.ZERO
+var _look_index: int = -1
+var _exposure_accum: float = 0.0
+var _lamp: OmniLight3D
+var renderer: WorldRenderer
+
+@onready var spring_arm: SpringArm3D = $SpringArm3D
+@onready var camera: Camera3D = $SpringArm3D/Camera3D
+
+func _ready():
+	set_process(false)
+	set_process_unhandled_input(false)
+
+func is_active() -> bool:
+	return character != null
+
+func attach(c: GameCharacter):
+	character = c
+	c.start_play()
+	_lamp = OmniLight3D.new()
+	_lamp.light_color = Color(1.0, 0.72, 0.42)  # oil lamp
+	_lamp.omni_range = 8.0
+	_lamp.light_energy = 1.8
+	_lamp.shadow_enabled = true
+	_lamp.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID  # 2 shadow renders instead of 6
+	_lamp.position = Vector3(0.3, 1.2, 0.3)
+	_lamp.visible = lamp_on
+	c.add_child(_lamp)
+	c.name_label.visible = false
+	spring_arm.clear_excluded_objects()
+	spring_arm.add_excluded_object(c.get_rid())
+	_yaw = c.rotation.y + PI  # camera behind the character's facing
+	_follow(0.0)
+	camera.current = true
+	set_process(true)
+	set_process_unhandled_input(true)
+
+# Returns false if the character can't leave play mode here (not inside a dug cell).
+# force = the character died: release without snapping back to a cell.
+func detach(force: bool = false) -> bool:
+	if character == null: return false
+	if force:
+		character.is_player_controlled = false
+	elif not character.end_play():
+		return false
+	_lamp.queue_free()
+	character.name_label.visible = true
+	character.body_mesh.visible = true
+	character = null
+	_joy_index = -1
+	_look_index = -1
+	_joy_vector = Vector2.ZERO
+	noise_level = 0.0
+	if cycle: cycle.underground_blend = 0.0
+	if renderer: renderer.set_focus_layer(-1)
+	set_process(false)
+	set_process_unhandled_input(false)
+	return true
+
+func set_lamp(on: bool):
+	lamp_on = on
+	if _lamp: _lamp.visible = on
+
+func get_joystick() -> Dictionary:
+	return { "active": _joy_index != -1, "origin": _joy_origin, "vector": _joy_vector }
+
+func _unhandled_input(event: InputEvent):
+	var half := get_viewport().get_visible_rect().size.x * 0.5
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if event.position.x < half and _joy_index == -1:
+				_joy_index = event.index
+				_joy_origin = event.position
+				_joy_vector = Vector2.ZERO
+			elif event.position.x >= half and _look_index == -1:
+				_look_index = event.index
+		else:
+			if event.index == _joy_index:
+				_joy_index = -1
+				_joy_vector = Vector2.ZERO
+			if event.index == _look_index:
+				_look_index = -1
+	elif event is InputEventScreenDrag:
+		if event.index == _joy_index:
+			_joy_vector = ((event.position - _joy_origin) / JOY_RADIUS).limit_length(1.0)
+		elif event.index == _look_index:
+			_yaw -= event.relative.x * LOOK_SENSITIVITY
+			_pitch = clampf(_pitch - event.relative.y * LOOK_SENSITIVITY, -1.2, 0.5)
+
+func _process(delta: float):
+	var input := _joy_vector
+	var keys := Vector2(
+		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+	if keys != Vector2.ZERO:
+		input = keys.normalized()
+	# Camera-relative: stick up (negative y) = away from the camera
+	var dir := Basis(Vector3.UP, _yaw) * Vector3(input.x, 0, input.y)
+	character.move_dir = Vector3(dir.x, 0, dir.z).limit_length(1.0)
+	character.climb_held = climb_button_held or Input.is_physical_key_pressed(KEY_SPACE)
+	_follow(delta)
+	_update_noise_and_exposure(delta)
+
+func _follow(_delta: float):
+	var height := CROUCH_CAMERA_HEIGHT if character.crouching else CAMERA_HEIGHT
+	global_position = character.global_position + Vector3(0, height, 0)
+	rotation = Vector3(0, _yaw, 0)
+	spring_arm.rotation.x = _pitch
+	# Tight tunnel pulls the camera in: hide the body so it becomes first-person instead of a wall of capsule
+	character.body_mesh.visible = spring_arm.get_hit_length() > 0.9
+	if renderer:
+		renderer.set_focus_layer(maxi(0, character.cell.y))
+	if cycle:
+		var depth := -character.global_position.y
+		# Starts below 0.5 m: the ground mesh itself dips a few cm, which must not dim the sky
+		cycle.underground_blend = clampf((depth - 0.5) / UNDERGROUND_DEPTH_FOR_DARK, 0.0, 1.0)
+
+func _update_noise_and_exposure(delta: float):
+	var moving := character.move_dir.length() > 0.1
+	noise_level = 0.0
+	if moving:
+		noise_level = NOISE_CROUCH if character.crouching else NOISE_WALK
+	if character.climb_held and character.can_climb():
+		noise_level = maxf(noise_level, NOISE_CLIMB)
+	if not character.is_on_surface():
+		return
+	if lamp_on:
+		noise_level += NOISE_LAMP_ON_SURFACE
+	if survival == null: return
+	var daylight_factor := 3.0 if cycle and not cycle.is_night else 1.0
+	_exposure_accum += noise_level * EXPOSURE_PER_NOISE_SECOND * daylight_factor * delta
+	if _exposure_accum >= 1.0:  # batch small increments (fewer HUD refreshes)
+		survival.modify(Constants.Stat.EXPOSURE, _exposure_accum)
+		_exposure_accum = 0.0
