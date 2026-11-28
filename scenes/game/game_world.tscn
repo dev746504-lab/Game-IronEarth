@@ -1,0 +1,23 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://src/world/game_world.gd" id="1_world"]
+[ext_resource type="Script" path="res://src/input/camera_controller.gd" id="2_camera"]
+[ext_resource type="Script" path="res://src/world/grid/tile_grid.gd" id="3_grid"]
+[ext_resource type="Script" path="res://src/world/grid/grid_renderer.gd" id="4_renderer"]
+[ext_resource type="Script" path="res://src/input/touch_input.gd" id="5_touch"]
+
+[node name="GameWorld" type="Node2D"]
+script = ExtResource("1_world")
+
+[node name="CameraController" type="Camera2D" parent="."]
+script = ExtResource("2_camera")
+
+[node name="TileGrid" type="Node2D" parent="."]
+script = ExtResource("3_grid")
+
+[node name="GridRenderer" type="TileMapLayer" parent="TileGrid" node_paths=PackedStringArray("tile_grid")]
+script = ExtResource("4_renderer")
+tile_grid = NodePath("..")
+
+[node name="TouchInput" type="Node" parent="."]
+script = ExtResource("5_touch")

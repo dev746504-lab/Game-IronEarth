@@ -1,0 +1,31 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Địa Đạo: Iron Earth"
+; Phase 6 switches this to res://scenes/main.tscn (main menu)
+run/main_scene="res://scenes/game/game_world.tscn"
+config/features=PackedStringArray("4.3")
+
+[autoload]
+
+; Constants is NOT an autoload (class_name). GameManager/SaveManager are added in later phases.
+EventBus="*res://src/autoload/event_bus.gd"
+
+[display]
+
+window/size/viewport_width=360
+window/size/viewport_height=640
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep_width"
+window/handheld/orientation=1
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=true
+
+[rendering]
+
+renderer/rendering_method="mobile"
+textures/canvas_textures/default_texture_filter=0

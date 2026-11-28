@@ -1,0 +1,4 @@
+.godot/
+*.tmp
+/android/
+.DS_Store
