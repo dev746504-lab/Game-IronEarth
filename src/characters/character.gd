@@ -8,7 +8,7 @@ signal task_finished(character: GameCharacter, task: String)
 
 const MOVE_SPEED: float = 3.0  # metres/sec
 const FORAGE_SECONDS: float = 8.0  # time spent outside per foraging trip
-
+				
 var stats: CharacterStats
 var world_grid: WorldGrid
 var cell: Vector3i = WorldGrid.INVALID_CELL         # cell the character stands in

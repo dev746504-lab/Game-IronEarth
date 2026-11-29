@@ -61,9 +61,10 @@ static func make_soil_material(texture_id: String) -> StandardMaterial3D:
 	var path := TEXTURE_DIR + texture_id + "/" + texture_id
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load(path + "_diff_1k.jpg")
-	m.normal_enabled = true
-	m.normal_texture = load(path + "_nor_gl_1k.jpg")
-	m.roughness_texture = load(path + "_rough_1k.jpg")
+	if not GameManager.low_spec:  # 3 triplanar lookups per map: normal + roughness triple the per-pixel cost
+		m.normal_enabled = true
+		m.normal_texture = load(path + "_nor_gl_1k.jpg")
+		m.roughness_texture = load(path + "_rough_1k.jpg")
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3.ONE / TEXTURE_REPEAT_METRES

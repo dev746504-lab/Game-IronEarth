@@ -10,6 +10,9 @@ var world: Node
 
 func _ready():
 	menu.new_game_pressed.connect(start_game)
+	# Debug builds: DIADAO_AUTOSTART=1 skips the menu (testing on simulators/devices without tapping)
+	if OS.is_debug_build() and OS.get_environment("DIADAO_AUTOSTART") == "1":
+		start_game.call_deferred()
 	menu.continue_pressed.connect(func(): start_game(true))
 	_refresh_continue()
 

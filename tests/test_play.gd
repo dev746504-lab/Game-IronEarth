@@ -25,6 +25,9 @@ func _ready():
 	var g: WorldGrid = world.world_grid
 	var cycle: DayNightCycle = world.cycle
 	cycle.is_paused = true
+	cycle.time_in_day = 0.3  # daytime: Play mode is allowed too
+	cycle.advance(0.0)
+	_check(not cycle.is_night and not world.play_button.disabled, "Vào vai enabled in daytime")
 	cycle.time_in_day = 0.75  # midnight
 	cycle.advance(0.0)
 	await _frames(2)

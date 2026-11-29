@@ -50,7 +50,7 @@ func attach(c: GameCharacter):
 	_lamp.light_color = Color(1.0, 0.72, 0.42)  # oil lamp
 	_lamp.omni_range = 8.0
 	_lamp.light_energy = 1.8
-	_lamp.shadow_enabled = true
+	_lamp.shadow_enabled = not GameManager.low_spec
 	_lamp.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID  # 2 shadow renders instead of 6
 	_lamp.position = Vector3(0.3, 1.2, 0.3)
 	_lamp.visible = lamp_on

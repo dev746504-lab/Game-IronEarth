@@ -42,6 +42,8 @@ var game_over_screen: GameOverScreen
 var pause_menu: PauseMenu
 
 func _ready():
+	if GameManager.low_spec:
+		_apply_low_spec()
 	_wire_systems()
 	var data: Dictionary = SaveManager.load_game() if load_from_save else {}
 	if data.is_empty():
@@ -95,10 +97,22 @@ func _ready():
 	$UI/PauseButton.pressed.connect(pause_menu.open)
 	EventBus.day_changed.connect(func(_d): save_game.call_deferred())  # auto-save each morning, after the day's updates
 	forage_button.disabled = not cycle.is_night
-	play_button.disabled = not cycle.is_night
 	GameManager.resources_changed.connect(_update_resource_label)
 	_update_resource_label()
 	set_view_layer(1)  # start looking at the squad's chamber
+
+func _apply_low_spec():
+	$Sun.shadow_enabled = false
+	$Moon.shadow_enabled = false
+	var env: Environment = $WorldEnvironment.environment
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.45, 0.52, 0.58)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.6, 0.6, 0.58)
+	env.glow_enabled = false
+	env.adjustment_enabled = false
+	env.fog_enabled = false
+	get_viewport().scaling_3d_scale = 0.35
 
 func _wire_systems():
 	$GameAudio.cycle = cycle
@@ -258,9 +272,9 @@ func _on_cell_tapped(cell: Vector3i):
 
 func _on_phase_changed(is_night: bool):
 	forage_button.disabled = not is_night
-	play_button.disabled = not is_night
+	# Play mode works day and night; daylight is just riskier (exposure ×3, enemies see 32 m vs 12 m)
 	if is_night:
-		show_status("Trời tối — có thể vào vai ra ngoài")
+		show_status("Trời tối — ra ngoài dễ ẩn nấp hơn")
 	elif play.is_active() and play.character.is_on_surface():
 		show_status("Trời sáng — mau về hầm!")
 

@@ -23,8 +23,9 @@ func _ready():
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7  # fixed scenery
 	_build_ground()
-	_build_paddy(rng)
-	_build_trees(rng)
+	if not GameManager.low_spec:  # foliage cards are the costliest thing on a software renderer
+		_build_paddy(rng)
+		_build_trees(rng)
 	_build_walls()
 
 func _build_ground():

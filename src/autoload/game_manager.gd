@@ -19,12 +19,21 @@ const DIG_YIELD: Dictionary = {
 
 var resources: Dictionary = {}
 
+# Low-spec mode: on when the GPU is a software renderer (e.g. the iOS Simulator's OpenGL), or forced
+# with the DIADAO_LOW_SPEC=1 environment variable. Turns off shadows, glow, the HDR sky and foliage,
+# and renders 3D at half resolution — ugly, but playable where full quality can't render at all.
+var low_spec: bool = false
+
 # Memorial wall: fallen fighters across all playthroughs (GDD). Only games started from the main menu
 # record (so tests and scenes run on their own don't write to the player's memorial).
 var record_memorial: bool = false
 var memorial_path: String = "user://memorial.json"
 
 func _ready():
+	low_spec = RenderingServer.get_video_adapter_name().contains("Software") \
+		or OS.get_environment("DIADAO_LOW_SPEC") == "1"
+	if low_spec:
+		print("Low-spec mode on (%s)" % RenderingServer.get_video_adapter_name())
 	reset()
 	EventBus.cell_dug.connect(_on_cell_dug)
 
