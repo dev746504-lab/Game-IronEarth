@@ -16,6 +16,12 @@ const SIGHT_NIGHT: float = 12.0
 const LAMP_SIGHT_FACTOR: float = 2.0   # lit lamp at night
 const CROUCH_SIGHT_FACTOR: float = 0.6
 const CLOSE_SENSE: float = 3.0         # noticed regardless of facing
+# Recognising someone takes a moment: SPOT_BASE s face to face, + SPOT_FAR s at the edge of sight.
+# Until then the soldier only comes to look; once sure, raising the rifle takes AIM_DELAY.
+const SPOT_BASE: float = 0.6
+const SPOT_FAR: float = 2.4
+const AIM_DELAY: float = 0.8
+const SHAFT_SIGHT_FACTOR: float = 0.35  # still in an entrance shaft: only the head shows
 const HEARING_PER_NOISE: float = 0.3   # metres of hearing per point of noise (×0.7 at night: GDD)
 const SHOT_COOLDOWN: float = 1.6
 const LOSE_TRACK_SECONDS: float = 4.0
@@ -40,6 +46,7 @@ var _look_around: float = 0.0
 var _bleed_time: float = 0.0
 var _sniff_timer: float = 0.0
 var foe: GameCharacter  # who it is shooting at
+var _spot: float = 0.0   # 0 → 1 while someone stays in sight; ATTACK at 1
 var _stuck: float = 0.0  # no navmesh: walking into cover for a while → pick another way
 
 @onready var body_mesh: Humanoid = $Body
@@ -97,11 +104,21 @@ func _perceive(delta: float):
 			seen = t
 			seen_d = d
 	if seen:
-		foe = seen
 		last_known = seen.global_position
+		if state != State.ATTACK:
+			var sight := _sight_range(seen)
+			_spot += delta / (SPOT_BASE + SPOT_FAR * clampf(seen_d / sight, 0.0, 1.0)) if seen_d > CLOSE_SENSE else 1.0
+			if _spot < 1.0:
+				if state == State.PATROL:  # "what was that?" — goes to look
+					state = State.INVESTIGATE
+					_look_around = 0.0
+				return
+			_cooldown = maxf(_cooldown, AIM_DELAY)
+		foe = seen
 		_unseen_time = 0.0
 		state = State.ATTACK
 		return
+	_spot = maxf(0.0, _spot - delta * 0.5)
 	if state == State.ATTACK:
 		_unseen_time += delta
 		if _unseen_time > LOSE_TRACK_SECONDS or not (is_instance_valid(foe) and foe.is_alive):
@@ -119,14 +136,7 @@ func hear(pos: Vector3):
 
 func _can_see(player: GameCharacter, to: Vector3, d: float) -> bool:
 	if player.global_position.y < -1.5: return false  # down in the tunnels
-	var sight := SIGHT_NIGHT if spawner.is_night() else SIGHT_DAY
-	if spawner.is_night() and spawner.play.lamp_on and player.is_player_controlled:
-		sight *= LAMP_SIGHT_FACTOR
-	if player.crouching:
-		sight *= CROUCH_SIGHT_FACTOR
-		if spawner.cover and spawner.cover.conceals(player.global_position):
-			sight *= SurfaceCover.CONCEAL_SIGHT_FACTOR
-	if d > sight: return false
+	if d > _sight_range(player): return false
 	var forward := global_transform.basis.z
 	if d > CLOSE_SENSE and forward.dot(Vector3(to.x, 0, to.z).normalized()) < FOV_DOT:
 		return false
@@ -134,6 +144,18 @@ func _can_see(player: GameCharacter, to: Vector3, d: float) -> bool:
 		global_position + Vector3(0, 1.6, 0), player.global_position + Vector3(0, 0.7 if player.crouching else 1.2, 0), 1,
 		[get_rid(), player.get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+func _sight_range(player: GameCharacter) -> float:
+	var sight := SIGHT_NIGHT if spawner.is_night() else SIGHT_DAY
+	if spawner.is_night() and spawner.play.lamp_on and player.is_player_controlled:
+		sight *= LAMP_SIGHT_FACTOR
+	if player.crouching:
+		sight *= CROUCH_SIGHT_FACTOR
+		if spawner.cover and spawner.cover.conceals(player.global_position):
+			sight *= SurfaceCover.CONCEAL_SIGHT_FACTOR
+	if player.global_position.y < -0.3:
+		sight *= SHAFT_SIGHT_FACTOR
+	return sight
 
 func _try_shoot(player: GameCharacter):
 	if spawner.combat.ambush_active: return  # GDD: 5 s before they return fire

@@ -156,6 +156,7 @@ func can_climb() -> bool:
 const CHEST: float = 1.0     # fallback: start when the chest passes the lip
 const HANG_GAP: float = 0.35  # mocap ledge climb: hips this far back from the wall at the start
 var _mantling: bool = false
+var _safe_cell: Vector3i = WorldGrid.INVALID_CELL  # last dug cell stood in (rescue if fallen out of the world)
 
 func mantle_spot(prefer: Vector3) -> Vector3:
 	var path := body_mesh.mantle_path()
@@ -302,6 +303,11 @@ func _play_physics(delta: float):
 	body_mesh.crouching = crouching
 	body_mesh.crawling = crawl and not (climb_held and can_climb())
 	cell = world_grid.world_to_cell(global_position + Vector3(0, 0.5, 0))
+	if world_grid.is_walkable(cell):
+		_safe_cell = cell
+	elif global_position.y < -(world_grid.layers + 1) * Constants.CELL_SIZE and _safe_cell != WorldGrid.INVALID_CELL:
+		position = _floor_of(_safe_cell) + Vector3(0, 0.1, 0)  # fell out of the world: back to the last tunnel cell
+		velocity = Vector3.ZERO
 
 func _advance(delta: float):
 	if not path.is_empty():

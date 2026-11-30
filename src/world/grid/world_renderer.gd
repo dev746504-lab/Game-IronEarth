@@ -127,7 +127,10 @@ func _build(key: Vector3i, caps: bool):
 		for x in range(key.x * CHUNK, mini((key.x + 1) * CHUNK, world_grid.width)):
 			var pos := Vector3i(x, y, z)
 			var soil: int = world_grid.get_cell(pos).soil_type
-			if not SOIL_TEXTURES.has(soil): continue  # dug: no faces of its own
+			if not SOIL_TEXTURES.has(soil):  # dug: no faces of its own…
+				if not caps:
+					_edge_faces(tools, pos)  # …except where there's no earth cell beyond to close it off
+				continue
 			for face in FACES:
 				var kind := _face_kind(pos, face[0])
 				if kind == "" or (kind == "cap") != caps: continue
@@ -165,6 +168,22 @@ func _face_kind(pos: Vector3i, dir: Vector3i) -> String:
 		return "wall" if world_grid.is_walkable(n) else ""
 	if not world_grid.is_valid(n) or world_grid.is_walkable(n): return "wall"
 	return ""
+
+# A dug cell on the map's side or bottom edge: the earth past the edge isn't a grid cell, so nothing
+# else would draw (or collide) there — add the face that imaginary cell would show, facing inwards.
+func _edge_faces(tools: Dictionary, pos: Vector3i):
+	for face in FACES:
+		var dir: Vector3i = face[0]
+		if dir.y == -1: continue  # above stays open (sky, or the shaft)
+		var n := pos + dir
+		if world_grid.is_valid(n): continue
+		var soil := Constants.SoilType.SOFT
+		if not tools.has(soil):
+			tools[soil] = SurfaceTool.new()
+			tools[soil].begin(Mesh.PRIMITIVE_TRIANGLES)
+		for inward in FACES:
+			if inward[0] == -dir:
+				_add_face(tools[soil], n, inward)
 
 func _add_face(st: SurfaceTool, pos: Vector3i, face: Array):
 	var c := Constants.CELL_SIZE

@@ -119,6 +119,26 @@ func _ready():
 	var landed := g.world_to_cell(c.global_position + Vector3(0, 0.5, 0))
 	_check(landed.y == 1 and c.is_on_floor() and absf(c.global_position.y + 4.0) < 0.2, "climbed out of the pit onto layer 1 (%s y=%.2f)" % [landed, c.global_position.y])
 
+	# Map edge: a tunnel dug out to the grid's west edge is closed by a wall; the deepest layer has a floor
+	for x in range(0, cx):
+		g.dig_cell(Vector3i(x, 1, cz))
+	await _frames(2)
+	c.global_position = g.cell_to_world(Vector3i(0, 1, cz)) - Vector3(0, 0.9, 0)
+	_stick(play, Vector2(-1, 0))
+	await _frames(120)
+	_stick(play, Vector2.ZERO)
+	_check(c.global_position.x > -0.3 and absf(c.global_position.y + 4.0) < 0.3, "wall at the map edge (x=%.2f y=%.2f)" % [c.global_position.x, c.global_position.y])
+	var bottom := Vector3i(2, g.layers - 1, cz)
+	for y in range(2, g.layers):
+		g.dig_cell(Vector3i(2, y, cz))
+	await _frames(2)
+	c.global_position = g.cell_to_world(bottom)
+	await _frames(90)
+	_check(absf(c.global_position.y - c._floor_of(bottom).y) < 0.3, "floor under the deepest layer (y=%.2f)" % c.global_position.y)
+	c.global_position = Vector3(-20, -60, -20)  # somehow out of the world: rescued to the last tunnel cell
+	await _frames(10)
+	_check(g.is_walkable(g.world_to_cell(c.global_position + Vector3(0, 0.5, 0))), "fallen out of the world → back in a tunnel")
+
 	# Walk back under the entrance, climb out, step east onto the grass
 	c.global_position = g.cell_to_world(Vector3i(cx, 1, cz)) - Vector3(0, 0.9, 0)
 	await _frames(10)

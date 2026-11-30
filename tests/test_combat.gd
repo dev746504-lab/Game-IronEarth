@@ -98,6 +98,22 @@ func _ready():
 	await _clear_enemies()
 	c.stats.hp = c.stats.max_hp
 
+	# 2b. Spotting takes time (longer far away); someone still in a shaft is hard to see
+	var watcher := spawner.spawn(Constants.EnemyType.INFANTRY, P + Vector3(0, 0, -20))
+	watcher.rotation.y = 0.0
+	watcher.waypoint = watcher.global_position  # stand and watch
+	await _frames(20)
+	_check(watcher.state != Enemy.State.ATTACK, "not spotted at once at 20 m")
+	await _frames(200)
+	_check(watcher.state == Enemy.State.ATTACK and watcher.shots_fired == 0 or watcher._cooldown > 0.0, "spotted after a moment, rifle comes up first")
+	var open_sight := watcher._sight_range(c)
+	var y_before := c.global_position.y
+	c.global_position.y = -1.0
+	_check(is_equal_approx(watcher._sight_range(c), open_sight * Enemy.SHAFT_SIGHT_FACTOR), "head out of a shaft: much harder to see")
+	c.global_position.y = y_before
+	await _clear_enemies()
+	c.stats.hp = c.stats.max_hp
+
 	# 3. Kill: enemy_killed + morale +15
 	var morale: float = survival.stats[Constants.Stat.MORALE]
 	var killed := []
