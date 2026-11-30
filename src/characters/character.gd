@@ -88,7 +88,7 @@ func start_task(task: String, target: Vector3i, new_path: Array[Vector3i]):
 func _physics_process(delta: float):
 	if is_player_controlled:
 		_play_physics(delta)
-	elif is_alive and current_task != "idle":
+	elif is_alive and current_task != "idle" and current_task != SquadAI.TASK:  # "follow": SquadAI moves it
 		_advance(delta)
 
 # --- Play mode: the player drives this body with physics (collides with soil via the GridMaps) ---
@@ -115,6 +115,7 @@ func start_play():
 	is_away = false
 	velocity = Vector3.ZERO
 	is_player_controlled = true
+	body_mesh.action = ""
 	body_mesh.armed = true  # out on the ground: rifle in the hands
 
 # Back to command mode: only from inside a dug cell. Returns false (and stays in play) otherwise.

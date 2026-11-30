@@ -61,7 +61,8 @@ func _ready():
 	_check(spawner.enemies.size() >= 2 and spawner.enemies.size() <= 3, "day 1 spawns 2–3 (got %d)" % spawner.enemies.size())
 	await _clear_enemies()
 
-	# Player on the surface, camera level and facing −Z
+	# Player on the surface, camera level and facing −Z (squad mates stay out of it until test 12)
+	world.squad_ai.enabled = false
 	world.enter_play()
 	var c: GameCharacter = play.character
 	var P := Vector3(20, 0.1, 40)
@@ -200,6 +201,33 @@ func _ready():
 	_check(survival.stats[Constants.Stat.EXPOSURE] >= exposure + 10.0, "sniffed entrance raises exposure")
 	await _clear_enemies()
 
+	# 8b. Squad mates follow the player up an entrance and join the fight once it's on
+	world.squad_ai.enabled = true
+	c.global_position = g.cell_to_world(g.entrances[0]) * Vector3(1, 0, 1) + Vector3(4.0, 0.1, 0.0)
+	var mate: GameCharacter = null
+	for i in 60:
+		await _frames(10)
+		for m in world.squad.characters:
+			if m != c and m.is_alive and not m.is_away and m.global_position.y > -0.3:
+				mate = m
+		if mate: break
+	_check(mate != null, "a squad mate climbed out after the player")
+	if mate:
+		await _frames(120)  # catch up into the file behind the player
+		_check(mate in spawner.targets(), "enemies can target a mate on the ground")
+		var foe := _spawn_static(Constants.EnemyType.INFANTRY, mate.global_position + Vector3(0, 0, 12), 400.0)
+		combat.ambush_remaining = 5.0  # a fight is on
+		await _frames(240)
+		_check(foe.hp < 400.0, "the mate shoots at the enemy (hp %.0f)" % foe.hp)
+	await _clear_enemies()
+	combat.ambush_remaining = 0.0
+	world.squad_ai.enabled = false
+	for m in world.squad.characters:  # back to their posts for the bomb test
+		if m != c:
+			world.squad_ai._release(m)
+			m.position = m._floor_of(m.cell)
+	c.global_position = P
+
 	# 9. Raid bombs: layer 1 near the impact is hurt, layer 2 is safe
 	var ba_muoi: GameCharacter = world.squad.characters[0]
 	var chi_tu: GameCharacter = world.squad.characters[1]
@@ -233,6 +261,9 @@ func _ready():
 	for i in 400:
 		forager._physics_process(0.05)
 	_check(forager.stats.hp == hp_forager - SurvivalManager.FORAGE_HIT_DAMAGE, "forager hit by the patrol")
+
+	# 12. The fallen player frees the choice
+	_check(world.play_lock == null, "the played character fell: next Vào vai chooses again")
 
 	print("combat tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)

@@ -35,6 +35,7 @@ var squad: SquadManager
 var rooms: RoomManager
 var world_grid: WorldGrid
 var spawner: EnemySpawner
+var _short_of_air: bool = false
 
 func _ready():
 	reset()
@@ -83,13 +84,18 @@ func _on_day_changed(_day: int):
 # Air: enough openings (entrances) for the tunnel size → recovers, otherwise drains.
 func _on_hour_changed(_hour: int):
 	var openings_needed := ceili(world_grid.underground_dug_count / float(CELLS_PER_OPENING))
-	if world_grid.entrances.size() >= openings_needed:
-		modify(Constants.Stat.AIR, AIR_RECOVERY_PER_HOUR)
-	else:
+	var short := world_grid.entrances.size() < openings_needed
+	if short and not _short_of_air:
+		EventBus.air_openings_short.emit(world_grid.entrances.size(), openings_needed)
+	_short_of_air = short
+	if short:
 		modify(Constants.Stat.AIR, Constants.STAT_DRAIN[Constants.Stat.AIR])
+	else:
+		modify(Constants.Stat.AIR, AIR_RECOVERY_PER_HOUR)
 	if stats[Constants.Stat.AIR] < CRITICAL:
 		for c in squad.get_alive_characters():
-			c.take_damage(SUFFOCATION_DAMAGE, "Ngạt thở")
+			if not c.is_away and c.global_position.y < -0.5:  # only the stale tunnel air hurts; up top they breathe
+				c.take_damage(SUFFOCATION_DAMAGE, "Ngạt thở")
 
 # Foraging trip finished: food, water and some scrap; exposure grows, less for stealthy characters.
 func _on_task_completed(character, task: String):

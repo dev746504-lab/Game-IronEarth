@@ -39,6 +39,7 @@ var _unseen_time: float = 0.0
 var _look_around: float = 0.0
 var _bleed_time: float = 0.0
 var _sniff_timer: float = 0.0
+var foe: GameCharacter  # who it is shooting at
 var _stuck: float = 0.0  # no navmesh: walking into cover for a while → pick another way
 
 @onready var body_mesh: Humanoid = $Body
@@ -60,8 +61,7 @@ func _physics_process(delta: float):
 		take_damage(BLEED_DPS * delta)
 		if hp <= 0.0: return
 	if not ai_enabled: return
-	var player := spawner.get_player()
-	_perceive(player, delta)
+	_perceive(delta)
 	var target := global_position
 	body_mesh.aiming = state == State.ATTACK
 	match state:
@@ -77,30 +77,37 @@ func _physics_process(delta: float):
 				if _look_around > LOOK_AROUND_SECONDS:
 					_back_to_patrol()
 		State.ATTACK:
-			_face(player.global_position - global_position)
-			_try_shoot(player)
+			if is_instance_valid(foe) and foe.is_alive:
+				_face(foe.global_position - global_position)
+				_try_shoot(foe)
 	_move_towards(target, data["speed"], delta)
 	if type == Constants.EnemyType.SCOUT_DOG:
 		_sniff(delta)
 	if global_position.y < -0.6:
 		spawner.on_enemy_fell(self)
 
-func _perceive(player: GameCharacter, delta: float):
-	if player == null:
-		if state == State.ATTACK: _lose_track()
-		return
-	var to := player.global_position - global_position
-	var d := to.length()
-	if _can_see(player, to, d):
-		last_known = player.global_position
+# Nearest guerrilla in sight (the player or a squad mate up top) becomes the foe; the player can also be heard
+func _perceive(delta: float):
+	var seen: GameCharacter = null
+	var seen_d := INF
+	for t in spawner.targets():
+		var to := t.global_position - global_position
+		var d := to.length()
+		if d < seen_d and _can_see(t, to, d):
+			seen = t
+			seen_d = d
+	if seen:
+		foe = seen
+		last_known = seen.global_position
 		_unseen_time = 0.0
 		state = State.ATTACK
 		return
 	if state == State.ATTACK:
 		_unseen_time += delta
-		if _unseen_time > LOSE_TRACK_SECONDS:
+		if _unseen_time > LOSE_TRACK_SECONDS or not (is_instance_valid(foe) and foe.is_alive):
 			_lose_track()
-	if state != State.ATTACK and d < spawner.hearing_radius():
+	var player := spawner.get_player()
+	if player and state != State.ATTACK and global_position.distance_to(player.global_position) < spawner.hearing_radius():
 		hear(player.global_position)
 
 # Something worth checking at `pos` (noise, gunshot nearby)
@@ -113,7 +120,7 @@ func hear(pos: Vector3):
 func _can_see(player: GameCharacter, to: Vector3, d: float) -> bool:
 	if player.global_position.y < -1.5: return false  # down in the tunnels
 	var sight := SIGHT_NIGHT if spawner.is_night() else SIGHT_DAY
-	if spawner.is_night() and spawner.play.lamp_on:
+	if spawner.is_night() and spawner.play.lamp_on and player.is_player_controlled:
 		sight *= LAMP_SIGHT_FACTOR
 	if player.crouching:
 		sight *= CROUCH_SIGHT_FACTOR
@@ -141,7 +148,11 @@ func _try_shoot(player: GameCharacter):
 	if spawner.is_night(): chance *= 0.75
 	chance *= 1.0 - 0.05 * player.stats.stealth
 	if rng.randf() < chance:
-		spawner.combat.damage_player(data["damage"], "Bị lửa thiêu" if type == Constants.EnemyType.FLAMETHROWER else "Trúng đạn")
+		var cause := "Bị lửa thiêu" if type == Constants.EnemyType.FLAMETHROWER else "Trúng đạn"
+		if player.is_player_controlled:
+			spawner.combat.damage_player(data["damage"], cause)
+		else:
+			player.take_damage(data["damage"], cause)
 
 func _move_towards(target: Vector3, speed: float, delta: float):
 	var to := target - global_position

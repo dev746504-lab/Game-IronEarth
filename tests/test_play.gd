@@ -171,5 +171,15 @@ func _ready():
 	_check(world.command_camera.camera.current, "command camera is current again")
 	_check(world.build_button.visible and not world.play_hud.visible, "command UI back")
 
+	# Committed character: Vào vai brings the same one back; only with no one chosen does the picker open
+	_check(world.play_lock == c and world.get_node_or_null("UI/PlayHud/SwitchButton") == null, "character locked, no switch button")
+	world._on_play_pressed()
+	_check(play.is_active() and play.character == c, "Vào vai re-enters as the chosen character")
+	world.exit_play()
+	world.play_lock = null
+	world._on_play_pressed()
+	_check(world._picker != null and not play.is_active(), "picker opens when no one is chosen")
+	world._close_picker()
+
 	print("play tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)

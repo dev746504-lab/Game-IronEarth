@@ -88,6 +88,17 @@ func get_player() -> GameCharacter:
 		return play.character
 	return null
 
+# Everyone the enemy can shoot at: the player, and squad mates out on the ground
+func targets() -> Array[GameCharacter]:
+	var result: Array[GameCharacter] = []
+	var player := get_player()
+	if player: result.append(player)
+	if squad:
+		for c in squad.characters:
+			if c != player and c.is_alive and not c.is_away and c.global_position.y > -1.0:
+				result.append(c)
+	return result
+
 func is_night() -> bool:
 	return cycle != null and cycle.is_night
 

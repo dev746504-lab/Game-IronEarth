@@ -41,14 +41,20 @@ var _game_over: bool = false
 var game_over_screen: GameOverScreen
 var pause_menu: PauseMenu
 var mini_map: MiniMap
+var squad_ai: SquadAI
+var play_lock: GameCharacter  # GDD-style commitment: the chosen character is played until they fall
+var _picker: Control
 const ICON_DIR := "res://assets/ui/icons/"
 const HUD_ICONS := { "FireButton": "fire", "CrouchButton": "crouch", "ClimbButton": "climb", "DigButton": "dig",
-	"LootButton": "loot", "LampButton": "lamp", "SwitchButton": "switch", "ExitButton": "command",
+	"LootButton": "loot", "LampButton": "lamp", "ExitButton": "command",
 	"PunjiButton": "punji", "TripwireButton": "tripwire", "WeaponButton": "sks" }
 const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponType.SKS: "sks", Constants.WeaponType.GRENADE: "grenade" }
 
 func _ready():
 	_set_hud_icons()
+	squad_ai = SquadAI.new()  # squad mates follow and fight alongside the player
+	squad_ai.world = self
+	add_child(squad_ai)
 	mini_map = MiniMap.new()
 	mini_map.world = self
 	$UI/PlayHud.add_child(mini_map)  # last child: on top of the joystick area
@@ -75,7 +81,7 @@ func _ready():
 	touch_input.cell_tapped.connect(_on_cell_tapped)
 	forage_button.pressed.connect(_on_forage)
 	EventBus.phase_changed.connect(_on_phase_changed)
-	play_button.pressed.connect(func(): enter_play())
+	play_button.pressed.connect(_on_play_pressed)
 	$UI/PlayHud/ClimbButton.button_down.connect(func(): play.climb_button_held = true)
 	$UI/PlayHud/ClimbButton.button_up.connect(func(): play.climb_button_held = false)
 	$UI/PlayHud/DigButton.button_down.connect(func(): play.dig_button_held = true)
@@ -83,7 +89,6 @@ func _ready():
 	crouch_button.toggled.connect(func(on: bool): if play.is_active(): play.character.crouching = on)
 	$UI/PlayHud/LampButton.toggled.connect(play.set_lamp)
 	loot_button.pressed.connect(_on_loot)
-	$UI/PlayHud/SwitchButton.pressed.connect(_switch_character)
 	exit_button.pressed.connect(exit_play)
 	$UI/PlayHud/FireButton.pressed.connect(func(): _status_if(combat.fire()))
 	weapon_button.pressed.connect(combat.cycle_weapon)
@@ -92,6 +97,8 @@ func _ready():
 	EventBus.player_damaged.connect(func(amount: float): show_status("Trúng đạn! −%d máu" % amount))
 	EventBus.entrance_detected.connect(func(_cell): show_status("Chó phát hiện một cửa hầm!"))
 	EventBus.forager_hit.connect(func(c): show_status("%s bị bắn khi về hầm" % c.stats.display_name))
+	EventBus.air_openings_short.connect(func(have: int, needed: int):
+		show_status("Hầm thiếu lỗ thông hơi (%d/%d cửa) — mỗi 10 ô hầm cần 1 cửa, không khí đang giảm" % [have, needed], 6.0))
 	EventBus.ambush_started.connect(func(): show_status("Phục kích! 5 giây trước khi địch bắn trả"))
 	EventBus.enemy_killed.connect(func(_e): show_status("Hạ một lính địch"))
 	EventBus.trap_triggered.connect(func(_t, _e): show_status("Bẫy đã sập"))
@@ -196,6 +203,7 @@ func get_save_data() -> Dictionary:
 		"traps": traps.get_save_data(),
 		"stats": stats,
 		"resources": GameManager.resources.duplicate(),
+		"play_lock": squad.characters.find(play_lock) if play_lock else -1,
 		"characters": characters,
 		"fallen": _fallen.duplicate(),
 		"detected_entrances": detected,
@@ -237,6 +245,9 @@ func _restore(data: Dictionary):
 	for e in data["detected_entrances"]:
 		spawner.detected_entrances.append(_array_to_vec(e))
 	combat.weapon_index = int(data["weapon"])
+	var lock := int(data.get("play_lock", -1))
+	if lock >= 0 and lock < squad.characters.size() and squad.characters[lock].is_alive:
+		play_lock = squad.characters[lock]
 	cycle.restore(int(data["day"]), float(data["time"]))
 
 # Where a character should come back: its cell if dug, else the nearest way in (played on the surface)
@@ -301,6 +312,8 @@ func _on_character_died(c: GameCharacter):
 	var record := entry.duplicate()
 	record["date"] = Time.get_date_string_from_system()
 	GameManager.add_fallen(record)
+	if play_lock == c:
+		play_lock = null  # next "Vào vai" chooses again
 	if play.character == c:
 		play.detach(true)
 		_show_command_ui()
@@ -324,10 +337,14 @@ func _show_game_over(won: bool):
 
 func enter_play(c: GameCharacter = null) -> bool:
 	if c == null:
-		c = _pick_player()
+		c = play_lock if play_lock and play_lock.is_alive else _pick_player()
 	if c == null:
 		show_status("Không ai rảnh để vào vai")
 		return false
+	if c.is_away:
+		show_status("%s đang đi kiếm ăn" % c.stats.display_name)
+		return false
+	play_lock = c
 	_end_placement()
 	build_menu.visible = false
 	for n in _command_controls:
@@ -368,20 +385,62 @@ func _pick_player() -> GameCharacter:
 			best = c
 	return best
 
-func _switch_character():
-	var current := play.character
-	var start := squad.characters.find(current)
-	var next: GameCharacter = null
-	for i in range(1, squad.characters.size()):
-		var c := squad.characters[(start + i) % squad.characters.size()]
-		if c.is_idle():
-			next = c
-			break
-	if next == null:
-		show_status("Không có ai khác rảnh")
-		return
-	if exit_play():
-		enter_play(next)
+# "Vào vai": the committed character, or — first time / after they fell — choose one
+func _on_play_pressed():
+	if play_lock and play_lock.is_alive:
+		enter_play(play_lock)
+	else:
+		_show_picker()
+
+func _show_picker():
+	if _picker: _picker.queue_free()
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var title := Label.new()
+	title.text = "Chọn người vào vai"
+	title.add_theme_font_size_override("font_size", 28)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var note := Label.new()
+	note.text = "Đã chọn thì không đổi được cho tới khi người đó hy sinh"
+	note.add_theme_font_size_override("font_size", 16)
+	note.modulate = Color(1, 0.85, 0.6)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(note)
+	for c in squad.characters:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(560, 64)
+		b.add_theme_font_size_override("font_size", 20)
+		var s := c.stats
+		b.text = "%s   ·   Máu %d   Ẩn nấp %d   Chiến đấu %d   Đào %d" % [s.display_name, int(s.hp), s.stealth, s.combat_skill, s.dig_speed]
+		if not c.is_alive:
+			b.text = "%s   ·   đã hy sinh" % s.display_name
+			b.disabled = true
+		elif c.is_away:
+			b.text = "%s   ·   đang đi kiếm ăn" % s.display_name
+			b.disabled = true
+		b.pressed.connect(func():
+			_close_picker()
+			enter_play(c))
+		box.add_child(b)
+	var cancel := Button.new()
+	cancel.text = "Hủy"
+	cancel.custom_minimum_size = Vector2(0, 52)
+	cancel.add_theme_font_size_override("font_size", 20)
+	cancel.pressed.connect(_close_picker)
+	box.add_child(cancel)
+	$UI.add_child(panel)
+	_picker = panel
+
+func _close_picker():
+	if _picker:
+		_picker.queue_free()
+		_picker = null
 
 func _status_if(text: String):
 	if text != "":

@@ -55,6 +55,9 @@ func _ready():
 		if args[1] == "play-crawl":  # crawling through the chamber
 			world.crouch_button.button_pressed = true
 			c.move_dir = Vector3(-1, 0, -1).normalized()
+	# 2nd arg "picker": the Vào vai character choice
+	if args.size() > 1 and args[1] == "picker":
+		world._on_play_pressed()
 	# 2nd arg "play-combat": surface view east with three soldiers ahead, a punji trap and an explosion
 	if args.size() > 1 and args[1] == "play-combat":
 		world.enter_play()

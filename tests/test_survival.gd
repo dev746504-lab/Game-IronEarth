@@ -66,6 +66,19 @@ func _ready():
 	var air_before: float = s.stats[A]
 	s._on_hour_changed(2)
 	_check(s.stats[A] > air_before, "air recovers with enough entrances")
+	# Suffocation (air < 20%) hurts only those underground
+	var below: GameCharacter = squad.characters[0]
+	var above: GameCharacter = squad.characters[1]
+	above.global_position = Vector3(2, 0.05, 2)
+	s.stats[A] = 10.0
+	var hp_below := below.stats.hp
+	var hp_above := above.stats.hp
+	g.underground_dug_count += 1000  # far too few openings now
+	s._on_hour_changed(3)
+	g.underground_dug_count -= 1000
+	_check(below.stats.hp < hp_below and above.stats.hp == hp_above, "suffocation hurts underground only (%.0f→%.0f, surface %.0f→%.0f)" % [hp_below, below.stats.hp, hp_above, above.stats.hp])
+	above.position = above._floor_of(above.cell)
+	s.stats[A] = 100.0
 
 	# Storage raises the food cap
 	_check(s.get_max(F) == 100.0, "food cap 100 without storage")

@@ -37,5 +37,6 @@ signal build_menu_closed()
 # Game state
 signal game_started()
 signal game_over(won: bool)
+signal air_openings_short(have: int, needed: int)  # tunnels outgrew their air openings: air starts draining
 signal game_paused()
 signal game_resumed()
