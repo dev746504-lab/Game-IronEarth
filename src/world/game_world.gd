@@ -40,8 +40,14 @@ var _fallen: Array[Dictionary] = []          # this run, for the end screen
 var _game_over: bool = false
 var game_over_screen: GameOverScreen
 var pause_menu: PauseMenu
+const ICON_DIR := "res://assets/ui/icons/"
+const HUD_ICONS := { "FireButton": "fire", "CrouchButton": "crouch", "ClimbButton": "climb", "DigButton": "dig",
+	"LootButton": "loot", "LampButton": "lamp", "SwitchButton": "switch", "ExitButton": "command",
+	"PunjiButton": "punji", "TripwireButton": "tripwire", "WeaponButton": "sks" }
+const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponType.SKS: "sks", Constants.WeaponType.GRENADE: "grenade" }
 
 func _ready():
+	_set_hud_icons()
 	if GameManager.low_spec:
 		_apply_low_spec()
 	_wire_systems()
@@ -384,6 +390,19 @@ func _on_loot():
 
 var _last_dig_pct: int = -1
 
+# Play HUD buttons show icons; the old label stays as the tooltip (desktop) and for screen readers
+func _set_hud_icons():
+	for node_name in HUD_ICONS:
+		var b: Button = $UI/PlayHud.get_node(node_name)
+		b.tooltip_text = b.text
+		b.text = ""
+		b.icon = load(ICON_DIR + HUD_ICONS[node_name] + ".svg")
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.add_theme_constant_override("icon_max_width", int((b.offset_right - b.offset_left) * 0.7))
+	weapon_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	weapon_button.add_theme_font_size_override("font_size", 18)
+
 func _process(_delta: float):
 	if not play.is_active(): return
 	var pos := play.character.global_position
@@ -391,7 +410,10 @@ func _process(_delta: float):
 	loot_button.disabled = loot.nearest_in_range(pos) == null
 	exit_button.disabled = not world_grid.is_walkable(world_grid.world_to_cell(pos + Vector3(0, 0.5, 0)))
 	noise_bar.value = play.noise_level
-	weapon_button.text = combat.weapon_label()
+	var weapon_name := combat.weapon_label()
+	weapon_button.tooltip_text = weapon_name
+	weapon_button.icon = load(ICON_DIR + WEAPON_ICONS[combat.current_weapon()] + ".svg")
+	weapon_button.text = weapon_name.get_slice("(", 1).trim_suffix(")") if "(" in weapon_name else ""  # ammo count
 	var dig_pct := int(play.character.play_dig_fraction() * 100) if play.character.body_mesh.action == "dig" else -1
 	if dig_pct != _last_dig_pct and dig_pct >= 0:  # only on change: show_status makes a timer per call
 		show_status("Đang đào… %d%%" % dig_pct, 0.6)
