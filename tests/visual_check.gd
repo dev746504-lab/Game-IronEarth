@@ -3,6 +3,7 @@ extends Node
 #   godot --path . --write-movie out.png --fixed-fps 30 --quit-after 10 res://tests/visual_check.tscn -- 2
 
 func _ready():
+	if "--safe" in OS.get_cmdline_user_args(): SafeArea.forced = Vector4(79, 0, 79, 35)  # iPhone 14 Plus landscape
 	var world = load("res://scenes/game/game_world.tscn").instantiate()
 	add_child(world)
 	var g: WorldGrid = world.world_grid
@@ -48,6 +49,9 @@ func _ready():
 			world.play._pitch = -0.15
 		else:
 			world.play._yaw = PI * 0.75
+		if "--bigmap" in args:
+			world.mini_map.expanded = true
+			world.mini_map._layout()
 		if args[1] == "play-crawl":  # crawling through the chamber
 			world.crouch_button.button_pressed = true
 			c.move_dir = Vector3(-1, 0, -1).normalized()

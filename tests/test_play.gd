@@ -39,6 +39,13 @@ func _ready():
 	var c: GameCharacter = play.character
 	_check(c.stats.display_name == "Hai Lúa", "stealthiest idle character (Hai Lúa) is picked")
 	_check(play.camera.current, "play camera is current")
+	var tap := InputEventScreenTouch.new()
+	tap.pressed = true
+	_check(world.mini_map.is_visible_in_tree() and not world.mini_map.expanded, "mini map shown in Play mode")
+	world.mini_map._gui_input(tap)
+	_check(world.mini_map.expanded and world.mini_map.size.x > 600, "tap opens the big map")
+	world.mini_map._gui_input(tap)
+	_check(not world.mini_map.expanded, "tap again closes it")
 	_check(not world.build_button.visible and world.play_hud.visible, "command UI hidden, play HUD shown")
 	_check(not c.is_idle(), "played character takes no squad commands")
 

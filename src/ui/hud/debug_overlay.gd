@@ -8,11 +8,12 @@ var _label: Label
 func _ready():
 	layer = 50
 	_label = Label.new()
-	_label.position = Vector2(110, 16)
+	_label.position = Vector2(290, 52)  # under the resource line, clear of the mini map
 	_label.add_theme_font_size_override("font_size", 16)
 	_label.add_theme_constant_override("outline_size", 4)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
+	SafeArea.apply(self)
 
 var _log_timer: float = 0.0
 

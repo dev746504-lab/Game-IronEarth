@@ -40,6 +40,7 @@ var _fallen: Array[Dictionary] = []          # this run, for the end screen
 var _game_over: bool = false
 var game_over_screen: GameOverScreen
 var pause_menu: PauseMenu
+var mini_map: MiniMap
 const ICON_DIR := "res://assets/ui/icons/"
 const HUD_ICONS := { "FireButton": "fire", "CrouchButton": "crouch", "ClimbButton": "climb", "DigButton": "dig",
 	"LootButton": "loot", "LampButton": "lamp", "SwitchButton": "switch", "ExitButton": "command",
@@ -48,6 +49,10 @@ const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponTyp
 
 func _ready():
 	_set_hud_icons()
+	mini_map = MiniMap.new()
+	mini_map.world = self
+	$UI/PlayHud.add_child(mini_map)  # last child: on top of the joystick area
+	SafeArea.apply($UI)  # notch / rounded corners / home bar (before pause & game-over screens are added)
 	if GameManager.low_spec:
 		_apply_low_spec()
 	_wire_systems()
@@ -435,6 +440,8 @@ func show_status(text: String, seconds: float = 2.5):
 func _on_room_chosen(room_type: int):
 	build_menu.visible = false
 	build_button.visible = false
+	play_button.visible = false  # the confirm bar takes their place at the bottom
+	forage_button.visible = false
 	rooms.begin_placement(room_type)
 	confirm_button.disabled = true  # until a valid spot is tapped
 	confirm_bar.visible = true
@@ -447,6 +454,8 @@ func _end_placement():
 	rooms.cancel_placement()
 	confirm_bar.visible = false
 	build_button.visible = true
+	play_button.visible = true
+	forage_button.visible = true
 
 func _update_resource_label():
 	var parts: PackedStringArray = []
