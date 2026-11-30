@@ -23,6 +23,7 @@ const RAID_SURFACE_DAMAGE: float = 60.0  # to the player caught on the surface
 const RAID_REINFORCEMENTS: int = 4
 
 var world_grid: WorldGrid
+var cover: SurfaceCover
 var survival: SurvivalManager
 var squad: SquadManager
 var play: PlayController
@@ -69,7 +70,7 @@ func random_patrol_point(rng: RandomNumberGenerator) -> Vector3:
 	var max_z := Constants.GRID_LENGTH * Constants.CELL_SIZE - 2.0
 	for i in 20:
 		var p := Vector3(rng.randf_range(2.0, max_x), 0.0, rng.randf_range(2.0, max_z))
-		if not world_grid.is_walkable(world_grid.world_to_cell(p - Vector3(0, 0.1, 0))):
+		if not world_grid.is_walkable(world_grid.world_to_cell(p - Vector3(0, 0.1, 0))) and not (cover and cover.blocked(p)):
 			return p
 	return Vector3(2, 0, 2)
 

@@ -56,6 +56,7 @@ func _ready():
 		_start_new_game()
 	else:
 		_restore(data)
+	$SurfaceScenery.cover.sync(world_grid)  # dug cells (base, entrances, saved tunnels) clear their ground cover
 	$UI/SurvivalHud.setup(survival, cycle)
 	loot.respawn()
 	spawner.spawn_for_day(cycle.current_day)
@@ -137,6 +138,8 @@ func _wire_systems():
 	loot.survival = survival
 	$UI/PlayHud/Joystick.controller = play
 	spawner.world_grid = world_grid
+	spawner.cover = $SurfaceScenery.cover
+	loot.cover = $SurfaceScenery.cover
 	spawner.survival = survival
 	spawner.squad = squad
 	spawner.play = play

@@ -17,6 +17,7 @@ const TREE_COUNT: int = 260
 const FOLIAGE_SHADER := preload("res://assets/shaders/foliage.gdshader")
 
 var _grid_size: Vector2
+var cover: SurfaceCover  # grass, hiding places and solid cover on the open ground
 
 func _ready():
 	_grid_size = Vector2(Constants.GRID_WIDTH, Constants.GRID_LENGTH) * Constants.CELL_SIZE
@@ -26,6 +27,10 @@ func _ready():
 	if not GameManager.low_spec:  # foliage cards are the costliest thing on a software renderer
 		_build_paddy(rng)
 		_build_trees(rng)
+	cover = SurfaceCover.new()
+	cover.scenery = self
+	add_child(cover)
+	cover.build(GameManager.low_spec)
 	_build_walls()
 
 func _build_ground():

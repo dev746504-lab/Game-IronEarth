@@ -39,6 +39,7 @@ var _unseen_time: float = 0.0
 var _look_around: float = 0.0
 var _bleed_time: float = 0.0
 var _sniff_timer: float = 0.0
+var _stuck: float = 0.0  # no navmesh: walking into cover for a while → pick another way
 
 @onready var body_mesh: Humanoid = $Body
 
@@ -116,12 +117,14 @@ func _can_see(player: GameCharacter, to: Vector3, d: float) -> bool:
 		sight *= LAMP_SIGHT_FACTOR
 	if player.crouching:
 		sight *= CROUCH_SIGHT_FACTOR
+		if spawner.cover and spawner.cover.conceals(player.global_position):
+			sight *= SurfaceCover.CONCEAL_SIGHT_FACTOR
 	if d > sight: return false
 	var forward := global_transform.basis.z
 	if d > CLOSE_SENSE and forward.dot(Vector3(to.x, 0, to.z).normalized()) < FOV_DOT:
 		return false
 	var query := PhysicsRayQueryParameters3D.create(
-		global_position + Vector3(0, 1.6, 0), player.global_position + Vector3(0, 1.2, 0), 1,
+		global_position + Vector3(0, 1.6, 0), player.global_position + Vector3(0, 0.7 if player.crouching else 1.2, 0), 1,
 		[get_rid(), player.get_rid()])
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
@@ -156,6 +159,11 @@ func _move_towards(target: Vector3, speed: float, delta: float):
 	velocity.z = move.z
 	velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
 	move_and_slide()
+	var real := get_real_velocity()
+	_stuck = _stuck + delta if move.length() > 0.1 and Vector2(real.x, real.z).length() < speed * 0.3 else 0.0
+	if _stuck > 1.5:
+		_stuck = 0.0
+		_back_to_patrol()
 
 func _hole_ahead(dir: Vector3) -> bool:
 	var g := spawner.world_grid

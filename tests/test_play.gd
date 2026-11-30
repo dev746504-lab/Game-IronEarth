@@ -136,6 +136,12 @@ func _ready():
 	await _frames(5)
 	_check(play.noise_level == PlayController.NOISE_CROUCH, "crouching without the lamp is quiet")
 	_check(not c.body_mesh.crawling, "crouching on the surface doesn't crawl")
+	# Ground cover: hiding places conceal, solid cover blocks loot/patrol spots, dug cells are kept clear
+	var cover: SurfaceCover = world.get_node("SurfaceScenery").cover
+	var patch: Vector3 = cover._patches[0]
+	_check(cover.conceals(Vector3(patch.x, 0, patch.y)) and not cover.conceals(Vector3(-29, 0, -29)), "tall grass / bushes conceal")
+	for e in g.entrances:
+		_check(not cover.blocked(g.cell_to_world(e)) or not cover._cell_props.has(Vector2i(e.x, e.z)), "no solid cover on entrance %s" % e)
 	world.crouch_button.button_pressed = false
 	_stick(play, Vector2.ZERO)
 

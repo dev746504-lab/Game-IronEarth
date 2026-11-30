@@ -16,6 +16,7 @@ const KINDS: Dictionary = {
 }
 
 var world_grid: WorldGrid
+var cover: SurfaceCover
 var survival: SurvivalManager
 var spots: Array[Node3D] = []
 
@@ -32,6 +33,8 @@ func respawn():
 		var p := Vector3(randf_range(2.0, max_x), 0.0, randf_range(2.0, max_z - 2.0))
 		if world_grid.is_walkable(world_grid.world_to_cell(p - Vector3(0, 0.1, 0))):
 			continue  # not on top of an entrance hole
+		if cover and cover.blocked(p):
+			continue  # not inside a rock / hut / bush
 		_spawn(p, KINDS.keys()[spots.size() % KINDS.size()])
 
 func _spawn(p: Vector3, kind: String):

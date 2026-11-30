@@ -38,7 +38,11 @@ func _ready():
 	if args.size() > 1 and args[1].begins_with("play"):
 		world.enter_play()
 		var c: GameCharacter = world.play.character
-		if args[1] == "play-surface":
+		if args[1] == "play-field":  # open ground; args after the time: x z yaw
+			c.global_position = Vector3(float(args[3]) if args.size() > 3 else 4.0, 0.2, float(args[4]) if args.size() > 4 else 60.0)
+			world.play._yaw = float(args[5]) if args.size() > 5 else PI * 0.25
+			world.play._pitch = float(args[6]) if args.size() > 6 else -0.1
+		elif args[1] == "play-surface":
 			c.global_position = Vector3(58, 0.2, 30)
 			world.play._yaw = -PI / 2  # look east
 			world.play._pitch = -0.15
