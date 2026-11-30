@@ -9,9 +9,28 @@ const JOY_RADIUS: float = 90.0
 const LOOK_SENSITIVITY: float = 0.006
 const CAMERA_HEIGHT: float = 1.5
 const CROUCH_CAMERA_HEIGHT: float = 1.0
+# Crawling: the body lies ~0.4 m high right under a level camera — drop the pivot to its back and tilt
+# the view down a little more (added to the player's pitch, so looking around still works).
+const CRAWL_CAMERA_HEIGHT: float = 0.5
+const CRAWL_PITCH_OFFSET: float = -0.22
+const CRAWL_ARM: float = 1.5
+const CRAWL_OFFSET: float = 0.5  # camera to the right: the prone body sits left of centre, not over the tunnel ahead
+# Climbing a shaft / over its lip: the camera swings up the shaft and looks down it — the only open
+# space there (a level arm would end inside the 2 m shaft's walls).
+const SHAFT_PITCH: float = -1.15
+const SHAFT_ARM: float = 2.2
+const SHAFT_BLEND_SPEED: float = 3.0   # per second
+const TUNNEL_CAMERA_HEIGHT: float = 1.2  # 2 m ceiling: a lower pivot leaves the pitched-up arm room under it
+# Surface: wide over-the-shoulder view. Tunnels (2 m): short arm, nearly centred — h_offset isn't collision-checked,
+# so a big shoulder offset pushes the camera into the tunnel wall.
+const ARM_SURFACE: float = 2.6
+const ARM_TUNNEL: float = 1.7
+const OFFSET_SURFACE: float = 0.75
+const OFFSET_TUNNEL: float = 0.25
 const NOISE_WALK: float = 35.0
 const NOISE_CROUCH: float = 12.0
 const NOISE_CLIMB: float = 20.0
+const NOISE_DIG: float = 30.0
 const NOISE_LAMP_ON_SURFACE: float = 25.0
 const EXPOSURE_PER_NOISE_SECOND: float = 0.004  # on the surface at night; ×3 in daylight
 const UNDERGROUND_DEPTH_FOR_DARK: float = 1.5     # metres below ground until the sky light is fully gone
@@ -22,6 +41,9 @@ var cycle: DayNightCycle
 var lamp_on: bool = true
 var noise_level: float = 0.0
 var climb_button_held: bool = false
+var dig_button_held: bool = false
+var _crawl_blend: float = 0.0
+var _shaft_blend: float = 0.0
 
 var _yaw: float = 0.0
 var _pitch: float = -0.3
@@ -127,14 +149,28 @@ func _process(delta: float):
 	var dir := Basis(Vector3.UP, _yaw) * Vector3(input.x, 0, input.y)
 	character.move_dir = Vector3(dir.x, 0, dir.z).limit_length(1.0)
 	character.climb_held = climb_button_held or Input.is_physical_key_pressed(KEY_SPACE)
+	character.dig_held = dig_button_held or Input.is_physical_key_pressed(KEY_F)
+	character.dig_aim = Basis(Vector3.UP, _yaw) * Vector3(0, 0, -1)
+	character.dig_down = _pitch < -0.75
+	character.dig_up = _pitch > 0.3  # pitch range is −1.2 … 0.5
 	_follow(delta)
 	_update_noise_and_exposure(delta)
 
-func _follow(_delta: float):
-	var height := CROUCH_CAMERA_HEIGHT if character.crouching else CAMERA_HEIGHT
+func _follow(delta: float):
+	var under := clampf(-character.global_position.y / UNDERGROUND_DEPTH_FOR_DARK, 0.0, 1.0)
+	_crawl_blend = move_toward(_crawl_blend, 1.0 if character.body_mesh.crawling else 0.0, delta * SHAFT_BLEND_SPEED)
+	var kc := smoothstep(0.0, 1.0, _crawl_blend)
+	var height := CROUCH_CAMERA_HEIGHT if character.crouching else lerpf(CAMERA_HEIGHT, TUNNEL_CAMERA_HEIGHT, under)
+	height = lerpf(height, CRAWL_CAMERA_HEIGHT, kc)
 	global_position = character.global_position + Vector3(0, height, 0)
 	rotation = Vector3(0, _yaw, 0)
-	spring_arm.rotation.x = _pitch
+	var in_shaft := character.is_mantling() or (character.climb_held and character.can_climb())
+	_shaft_blend = move_toward(_shaft_blend, 1.0 if in_shaft else 0.0, delta * SHAFT_BLEND_SPEED)
+	var k := smoothstep(0.0, 1.0, _shaft_blend)
+	var pitch := _pitch + CRAWL_PITCH_OFFSET * kc
+	spring_arm.rotation.x = lerpf(pitch, minf(pitch, SHAFT_PITCH), k)
+	spring_arm.spring_length = lerpf(lerpf(lerpf(ARM_SURFACE, ARM_TUNNEL, under), CRAWL_ARM, kc), SHAFT_ARM, k)
+	camera.h_offset = _clear_offset(lerpf(lerpf(lerpf(OFFSET_SURFACE, OFFSET_TUNNEL, under), CRAWL_OFFSET, kc), 0.0, k))
 	# Tight tunnel pulls the camera in: hide the body so it becomes first-person instead of a wall of capsule
 	character.body_mesh.visible = spring_arm.get_hit_length() > 0.9
 	if renderer:
@@ -144,6 +180,15 @@ func _follow(_delta: float):
 		# Starts below 0.5 m: the ground mesh itself dips a few cm, which must not dim the sky
 		cycle.underground_blend = clampf((depth - 0.5) / UNDERGROUND_DEPTH_FOR_DARK, 0.0, 1.0)
 
+# h_offset isn't collision-checked by the SpringArm: shorten it where a wall is closer than that sideways
+func _clear_offset(want: float) -> float:
+	if want <= 0.0: return want
+	var from := spring_arm.global_transform * Vector3(0, 0, spring_arm.get_hit_length())
+	var to := from + spring_arm.global_basis.x * (want + 0.25)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1, [character.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return want if hit.is_empty() else maxf(0.0, from.distance_to(hit.position) - 0.25)
+
 func _update_noise_and_exposure(delta: float):
 	var moving := character.move_dir.length() > 0.1
 	noise_level = 0.0
@@ -151,6 +196,8 @@ func _update_noise_and_exposure(delta: float):
 		noise_level = NOISE_CROUCH if character.crouching else NOISE_WALK
 	if character.climb_held and character.can_climb():
 		noise_level = maxf(noise_level, NOISE_CLIMB)
+	if character.body_mesh.action == "dig":
+		noise_level = maxf(noise_level, NOISE_DIG)
 	if not character.is_on_surface():
 		return
 	if lamp_on:

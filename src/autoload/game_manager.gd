@@ -18,6 +18,7 @@ const DIG_YIELD: Dictionary = {
 }
 
 var resources: Dictionary = {}
+var mesh_cache: Dictionary = {}  # Humanoid meshes by look + colour (built once per kind)
 
 # Low-spec mode: on when the GPU is a software renderer (e.g. the iOS Simulator's OpenGL), or forced
 # with the DIADAO_LOW_SPEC=1 environment variable. Turns off shadows, glow, the HDR sky and foliage,

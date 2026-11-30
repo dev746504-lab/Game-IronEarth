@@ -34,7 +34,7 @@ func _ready():
 		world.cycle.is_paused = true
 		world.cycle.time_in_day = float(args[2])
 		world.cycle.advance(0.0)
-	# 2nd arg "play-under" / "play-surface": Play mode in the chamber, or at the east edge looking at the paddy
+	# 2nd arg "play-under" / "play-surface" / "play-crawl": Play mode in the chamber, or at the east edge looking at the paddy
 	if args.size() > 1 and args[1].begins_with("play"):
 		world.enter_play()
 		var c: GameCharacter = world.play.character
@@ -44,6 +44,9 @@ func _ready():
 			world.play._pitch = -0.15
 		else:
 			world.play._yaw = PI * 0.75
+		if args[1] == "play-crawl":  # crawling through the chamber
+			world.crouch_button.button_pressed = true
+			c.move_dir = Vector3(-1, 0, -1).normalized()
 	# 2nd arg "play-combat": surface view east with three soldiers ahead, a punji trap and an explosion
 	if args.size() > 1 and args[1] == "play-combat":
 		world.enter_play()

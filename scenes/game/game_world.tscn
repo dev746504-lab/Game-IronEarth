@@ -411,6 +411,22 @@ layout_mode = 1
 toggle_mode = true
 text = "Ngồi"
 
+[node name="DigButton" type="Button" parent="UI/PlayHud"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -516.0
+offset_top = -416.0
+offset_right = -372.0
+offset_bottom = -292.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 26
+layout_mode = 1
+text = "Đào"
+
 [node name="LampButton" type="Button" parent="UI/PlayHud"]
 anchors_preset = 3
 anchor_left = 1.0

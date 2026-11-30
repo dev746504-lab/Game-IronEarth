@@ -46,6 +46,17 @@ func _ready():
 	await _frames(30)
 	_check(c.is_on_floor() and absf(c.global_position.y + 4.0) < 0.1, "stands on tunnel floor (y=%.2f)" % c.global_position.y)
 
+	# Crouching in a tunnel = crawling (prone clip, crawl speed, low camera)
+	world.crouch_button.button_pressed = true
+	_stick(play, Vector2(1, 0))
+	await _frames(20)
+	_check(c.is_crawling() and c.body_mesh.crawling and c.body_mesh._player.current_animation == "crawl", "crouched in a tunnel crawls (%s)" % c.body_mesh._player.current_animation)
+	_check(absf(Vector2(c.velocity.x, c.velocity.z).length() - GameCharacter.CRAWL_SPEED) < 0.05, "crawl speed (%.2f)" % Vector2(c.velocity.x, c.velocity.z).length())
+	world.crouch_button.button_pressed = false
+	_stick(play, Vector2.ZERO)
+	await _frames(20)
+	_check(not c.body_mesh.crawling, "standing up stops crawling")
+
 	# Soil walls block: walking west for 3 s stays inside the chamber (x ≥ (cx−1)·2)
 	_stick(play, Vector2(-1, 0))
 	await _frames(180)
@@ -55,19 +66,62 @@ func _ready():
 	_check(c.global_position.x > (cx - 1) * Constants.CELL_SIZE, "wall stops the character (x=%.2f)" % c.global_position.x)
 	_check(play.noise_level == 0.0, "standing still is silent")
 
+
+	# "Đào" held facing west (into the wall) digs that cell with the command-mode timer; looking down aims at the floor
+	var here := g.world_to_cell(c.global_position + Vector3(0, 0.5, 0))
+	var west := here + Vector3i(-1, 0, 0)
+	play._yaw = PI / 2  # camera forward = −X
+	play._pitch = -0.3
+	await get_tree().process_frame
+	_check(c.play_dig_target() == west, "dig target is the cell ahead (%s)" % c.play_dig_target())
+	var dig_frames := int(g.get_dig_time(west) * 2.0 / (1 + c.stats.dig_speed) * 60) + 30
+	play.dig_button_held = true
+	await _frames(20)
+	play.dig_button_held = false  # let go briefly: progress on this cell is kept
+	await _frames(5)
+	_check(c.play_dig_fraction() > 0.0 and g.get_cell(west).soil_type != Constants.SoilType.TUNNEL, "progress kept after letting go (%.2f)" % c.play_dig_fraction())
+	play.dig_button_held = true
+	await _frames(5)
+	_check(play.noise_level == PlayController.NOISE_DIG and c.body_mesh.action == "dig", "digging plays the dig motion and makes noise")
+	await _frames(dig_frames)
+	play.dig_button_held = false
+	await _frames(2)
+	_check(g.is_walkable(west), "held Đào dug the cell ahead")
+	_check(c.body_mesh.action == "", "releasing Đào stops digging")
+	play._pitch = -1.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(c.play_dig_target() == here + Vector3i(0, 1, 0), "looking down aims at the cell below (%s, below dig time %s)" % [c.play_dig_target(), g.get_dig_time(here + Vector3i(0, 1, 0))])
+	play._pitch = 0.45
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var above := here + Vector3i(0, -1, 0)
+	_check(c.play_dig_target() == (above if g.get_dig_time(above) >= 0 else WorldGrid.INVALID_CELL), "looking up aims at the cell above (%s)" % c.play_dig_target())
+	play._pitch = -0.3
+
+	# Underground shaft: dig a pit under a chamber cell, stand in it, hold Leo → back on the chamber floor
+	var pit := Vector3i(cx - 1, 2, cz)
+	g.dig_cell(pit)
+	await _frames(2)
+	c.global_position = g.cell_to_world(pit) - Vector3(0, 0.9, 0)
+	await _frames(10)
+	play.climb_button_held = true
+	await _frames(120)
+	play.climb_button_held = false
+	await _frames(240)  # mocap ledge climb ≈ 2.9 s
+	var landed := g.world_to_cell(c.global_position + Vector3(0, 0.5, 0))
+	_check(landed.y == 1 and c.is_on_floor() and absf(c.global_position.y + 4.0) < 0.2, "climbed out of the pit onto layer 1 (%s y=%.2f)" % [landed, c.global_position.y])
+
 	# Walk back under the entrance, climb out, step east onto the grass
 	c.global_position = g.cell_to_world(Vector3i(cx, 1, cz)) - Vector3(0, 0.9, 0)
 	await _frames(10)
 	_check(c.can_climb(), "can climb under the entrance shaft")
-	play.climb_button_held = true
-	await _frames(120)
-	_check(c.global_position.y > 0.0, "climbed up to the surface (y=%.2f)" % c.global_position.y)
-	_stick(play, Vector2(1, 0))
-	await _frames(60)
+	play.climb_button_held = true  # holding "Leo" alone climbs and steps out over the lip
+	await _frames(180)
 	play.climb_button_held = false
-	await _frames(60)
-	_stick(play, Vector2.ZERO)
-	await _frames(10)
+	await _frames(240)
+	var out := g.world_to_cell(c.global_position + Vector3(0, -0.5, 0))
+	_check(not g.is_walkable(Vector3i(out.x, 0, out.z)), "stepped out of the entrance onto ground (%s)" % out)
 	_check(c.is_on_surface() and c.is_on_floor(), "standing on the grass (y=%.2f)" % c.global_position.y)
 	_check(cycle.underground_blend == 0.0, "sky light back on the surface")
 	_check(world.exit_button.disabled, "can't return to command mode from the surface")
@@ -81,6 +135,7 @@ func _ready():
 	play.set_lamp(false)
 	await _frames(5)
 	_check(play.noise_level == PlayController.NOISE_CROUCH, "crouching without the lamp is quiet")
+	_check(not c.body_mesh.crawling, "crouching on the surface doesn't crawl")
 	world.crouch_button.button_pressed = false
 	_stick(play, Vector2.ZERO)
 

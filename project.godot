@@ -15,6 +15,10 @@ EventBus="*res://src/autoload/event_bus.gd"
 GameManager="*res://src/autoload/game_manager.gd"
 SaveManager="*res://src/autoload/save_manager.gd"
 
+[debug]
+
+file_logging/enable_file_logging=true
+
 [display]
 
 window/size/viewport_width=1280

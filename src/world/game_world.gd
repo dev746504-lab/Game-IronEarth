@@ -66,6 +66,8 @@ func _ready():
 	play_button.pressed.connect(func(): enter_play())
 	$UI/PlayHud/ClimbButton.button_down.connect(func(): play.climb_button_held = true)
 	$UI/PlayHud/ClimbButton.button_up.connect(func(): play.climb_button_held = false)
+	$UI/PlayHud/DigButton.button_down.connect(func(): play.dig_button_held = true)
+	$UI/PlayHud/DigButton.button_up.connect(func(): play.dig_button_held = false)
 	crouch_button.toggled.connect(func(on: bool): if play.is_active(): play.character.crouching = on)
 	$UI/PlayHud/LampButton.toggled.connect(play.set_lamp)
 	loot_button.pressed.connect(_on_loot)
@@ -380,6 +382,8 @@ func _on_loot():
 	if spot:
 		show_status(loot.collect(spot))
 
+var _last_dig_pct: int = -1
+
 func _process(_delta: float):
 	if not play.is_active(): return
 	var pos := play.character.global_position
@@ -388,6 +392,10 @@ func _process(_delta: float):
 	exit_button.disabled = not world_grid.is_walkable(world_grid.world_to_cell(pos + Vector3(0, 0.5, 0)))
 	noise_bar.value = play.noise_level
 	weapon_button.text = combat.weapon_label()
+	var dig_pct := int(play.character.play_dig_fraction() * 100) if play.character.body_mesh.action == "dig" else -1
+	if dig_pct != _last_dig_pct and dig_pct >= 0:  # only on change: show_status makes a timer per call
+		show_status("Đang đào… %d%%" % dig_pct, 0.6)
+	_last_dig_pct = dig_pct
 
 func _on_forage():
 	var c := squad.send_forager()

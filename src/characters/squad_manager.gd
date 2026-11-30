@@ -104,4 +104,4 @@ func _is_reserved(target: Vector3i) -> bool:
 
 func _process(_delta: float):
 	for c in characters:
-		c.visible = c.is_alive and not c.is_away and (c.is_player_controlled or c.cell.y >= view_layer)
+		c.visible = (c.is_alive or c.show_corpse) and not c.is_away and (c.is_player_controlled or c.cell.y >= view_layer)

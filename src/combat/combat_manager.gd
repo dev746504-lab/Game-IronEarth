@@ -77,6 +77,8 @@ func _aim_ray(range_m: float) -> Array[Vector3]:
 	return [from, from + cam.project_ray_normal(centre) * range_m]
 
 func _shoot(c: GameCharacter, data: Dictionary, mult: float):
+	c.body_mesh.aim_for(2.0)  # rifle up to the shoulder; lowered 2 s after the last shot
+	c.body_mesh.play_action("rifle_fire")
 	var ray := _aim_ray(data["range"])
 	Effects.muzzle_flash(c.get_parent(), c.global_position + Vector3(0, 1.3, 0))
 	Effects.sound(c.get_parent(), c.global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT)
@@ -86,6 +88,7 @@ func _shoot(c: GameCharacter, data: Dictionary, mult: float):
 		hit["collider"].take_damage(data["damage"] * mult)
 
 func _melee(c: GameCharacter, data: Dictionary, mult: float):
+	c.body_mesh.play_action("stab")
 	var forward := -play.camera.global_transform.basis.z
 	forward = Vector3(forward.x, 0, forward.z).normalized()
 	var best: Enemy = null
@@ -99,6 +102,7 @@ func _melee(c: GameCharacter, data: Dictionary, mult: float):
 		best.take_damage(data["damage"] * mult)
 
 func _throw(c: GameCharacter, data: Dictionary, mult: float):
+	c.body_mesh.play_action("grenade_throw")
 	var ray := _aim_ray(data["range"])
 	var query := PhysicsRayQueryParameters3D.create(ray[0], ray[1], 1, [c.get_rid()])
 	var hit := c.get_world_3d().direct_space_state.intersect_ray(query)

@@ -130,6 +130,7 @@ func _try_shoot(player: GameCharacter):
 	if _cooldown > 0.0 or global_position.distance_to(player.global_position) > data["range"]: return
 	_cooldown = SHOT_COOLDOWN
 	shots_fired += 1
+	body_mesh.play_action("rifle_fire")
 	Effects.muzzle_flash(get_parent(), global_position + Vector3(0, 1.3, 0) + global_transform.basis.z * 0.6)
 	Effects.sound(get_parent(), global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT, GameAudio.SURFACE_BUS, -2.0)
 	var chance := 0.5
@@ -188,10 +189,15 @@ func _back_to_patrol():
 func take_damage(amount: float):
 	if hp <= 0.0: return
 	hp -= amount
-	body_mesh.flash()
-	if hp <= 0.0:
-		EventBus.enemy_killed.emit(self)
-		queue_free()
+	if hp > 0.0:
+		body_mesh.flash()  # hit reaction
+		return
+	# Death: out of the fight at once (AI, collision, enemy list), body falls and is cleared later
+	spawner.enemies.erase(self)
+	collision_layer = 0
+	body_mesh.die()
+	EventBus.enemy_killed.emit(self)
+	get_tree().create_timer(4.0).timeout.connect(queue_free)
 
 func apply_bleed(seconds: float):
 	_bleed_time = maxf(_bleed_time, seconds)
