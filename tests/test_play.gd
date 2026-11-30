@@ -172,6 +172,29 @@ func _ready():
 	world.crouch_button.button_pressed = false
 	_stick(play, Vector2.ZERO)
 
+	# Smooth movement: speeds up over a few frames instead of snapping, turns gradually
+	_stick(play, Vector2(1, 0))
+	await _frames(1)
+	var v1 := Vector2(c.velocity.x, c.velocity.z).length()
+	await _frames(30)
+	var v2 := Vector2(c.velocity.x, c.velocity.z).length()
+	_check(v1 < GameCharacter.WALK_SPEED * 0.5 and absf(v2 - GameCharacter.WALK_SPEED) < 0.1, "accelerates (%.2f → %.2f)" % [v1, v2])
+	var clip: String = c.body_mesh._player.current_animation  # a patrol's hit can play a one-shot instead
+	_check(clip != "rifle_run" or c.body_mesh._player.speed_scale > 1.2, "run clip sped up to the real speed (no foot sliding): %s %.2f" % [c.body_mesh._player.current_animation, c.body_mesh._player.speed_scale])
+	_stick(play, Vector2.ZERO)
+	await _frames(30)
+	# Scope: zooms in, slows the walk, faces the aim; off again restores the view
+	world.get_node("UI/PlayHud/AimButton").button_pressed = true
+	await _frames(40)
+	_check(play.scoped and play.camera.fov < 30.0 and not c.body_mesh.visible, "scope zooms in (fov %.0f)" % play.camera.fov)
+	_stick(play, Vector2(0, -1))
+	await _frames(40)
+	_check(Vector2(c.velocity.x, c.velocity.z).length() < GameCharacter.WALK_SPEED * 0.5, "walking slowly while scoped")
+	_stick(play, Vector2.ZERO)
+	world.get_node("UI/PlayHud/AimButton").button_pressed = false
+	await _frames(40)
+	_check(not play.scoped and play.camera.fov > 60.0, "scope off restores the view")
+
 	# Loot: put a spot next to the player and collect it
 	var food_before: float = world.survival.stats[Constants.Stat.FOOD]
 	world.loot._spawn(c.global_position + Vector3(0.8, 0, 0), "food")
@@ -200,6 +223,23 @@ func _ready():
 	world._on_play_pressed()
 	_check(world._picker != null and not play.is_active(), "picker opens when no one is chosen")
 	world._close_picker()
+
+	# "Giao việc": the panel sets a mate's job; it is saved
+	var chi_tu: GameCharacter = world.squad.characters[1]
+	_check(world.squad_ai.role_for(chi_tu) == "worker", "Chị Tư starts as worker (her best skill)")
+	world._show_roles()
+	var guard_button: Button = null
+	for b in world._roles_panel.find_children("*", "Button", true, false):
+		if b.text.begins_with("Canh gác") and b.get_parent().get_child(0).text.begins_with("Chị Tư"):
+			guard_button = b
+	_check(guard_button != null, "roles panel lists Chị Tư's jobs")
+	if guard_button:
+		guard_button.button_pressed = true
+	_check(world.squad_ai.role_for(chi_tu) == "guard", "Chị Tư made a guard")
+	_check(world.get_save_data()["roles"][1] == "guard", "jobs are saved")
+	world.squad_ai.roles.erase(chi_tu)
+	world._roles_panel.queue_free()
+	world._roles_panel = null
 
 	print("play tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)

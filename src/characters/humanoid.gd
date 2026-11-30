@@ -20,7 +20,13 @@ const ONE_SHOTS := ["rifle_fire", "grenade_throw", "stab", "hit", "death", "clim
 const MANTLE_CLIP_SPEED: float = 1.5   # Mixamo's ledge climb is slow for a 2 m shaft lip
 const MANTLE_FALLBACK_SECONDS: float = 0.7
 # Natural ground speed of each locomotion clip (m/s), to scale playback to the real speed (no foot sliding)
-const CLIP_SPEED := { "walk": 1.4, "rifle_walk": 1.5, "rifle_run": 3.6, "crouch_walk": 1.0, "crawl": 0.9 }
+# Ground speed each in-place clip was captured at (planted foot's backward speed, measured from the clips):
+# playback is scaled to the real speed so feet don't slide
+const CLIP_SPEED := { "walk": 1.46, "rifle_walk": 1.01, "rifle_run": 2.39, "crouch_walk": 0.52, "crawl": 0.44 }
+const MIN_PLAYBACK: float = 0.5
+const MAX_PLAYBACK: float = 2.4
+const RUN_ABOVE: float = 1.7   # m/s: rifle_walk → rifle_run …
+const WALK_BELOW: float = 1.4  # … and back (gap = no flicker between the two)
 const BLEND: float = 0.2
 const STRIDE: float = 0.75  # metres between footstep sounds
 
@@ -220,7 +226,7 @@ func _process(delta: float):
 		return  # let the one-shot finish
 	_oneshot = ""
 	var clip := _choose(speed, climbing, aim)
-	_player.speed_scale = clampf(speed / CLIP_SPEED[clip], 0.6, 1.6) if CLIP_SPEED.has(clip) else 1.0
+	_player.speed_scale = clampf(speed / CLIP_SPEED[clip], MIN_PLAYBACK, MAX_PLAYBACK) if CLIP_SPEED.has(clip) else 1.0
 	if clip == "crawl" and speed < 0.2 and _player.current_animation == "crawl" and _player.current_animation_position > BLEND:
 		_player.speed_scale = 0.0  # no prone idle clip: hold the crawl pose (after the blend into it — a frozen blend stays half-standing)
 	if _player.current_animation != clip and _player.has_animation(clip):
@@ -235,7 +241,8 @@ func _choose(speed: float, climbing: bool, aim: bool) -> String:
 		return "crouch_walk" if speed > 0.2 else "crouch_idle"
 	if armed:
 		if speed < 0.2: return "rifle_idle"
-		return "rifle_run" if speed > 2.6 else "rifle_walk"
+		var running := _player.current_animation == "rifle_run"
+		return "rifle_run" if speed > (WALK_BELOW if running else RUN_ABOVE) else "rifle_walk"
 	return "walk" if speed > 0.2 else "idle"
 
 # --- Props ---

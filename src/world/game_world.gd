@@ -47,7 +47,7 @@ var _picker: Control
 const ICON_DIR := "res://assets/ui/icons/"
 const HUD_ICONS := { "FireButton": "fire", "CrouchButton": "crouch", "ClimbButton": "climb", "DigButton": "dig",
 	"LootButton": "loot", "LampButton": "lamp", "ExitButton": "command",
-	"PunjiButton": "punji", "TripwireButton": "tripwire", "WeaponButton": "sks" }
+	"PunjiButton": "punji", "TripwireButton": "tripwire", "WeaponButton": "sks", "AimButton": "scope", "RolesHudButton": "roles" }
 const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponType.SKS: "sks", Constants.WeaponType.GRENADE: "grenade" }
 
 func _ready():
@@ -55,6 +55,10 @@ func _ready():
 	squad_ai = SquadAI.new()  # squad mates follow and fight alongside the player
 	squad_ai.world = self
 	add_child(squad_ai)
+	var scope := ScopeOverlay.new()
+	scope.play = play
+	$UI/PlayHud.add_child(scope)
+	$UI/PlayHud.move_child(scope, 0)  # behind every HUD control, over the 3D view
 	mini_map = MiniMap.new()
 	mini_map.world = self
 	$UI/PlayHud.add_child(mini_map)  # last child: on top of the joystick area
@@ -92,6 +96,12 @@ func _ready():
 	exit_button.pressed.connect(exit_play)
 	$UI/PlayHud/FireButton.pressed.connect(func(): _status_if(combat.fire()))
 	weapon_button.pressed.connect(combat.cycle_weapon)
+	$UI/RolesButton.pressed.connect(_show_roles)
+	$UI/PlayHud/RolesHudButton.pressed.connect(_show_roles)
+	$UI/PlayHud/AimButton.toggled.connect(func(on: bool):
+		if on and combat.current_weapon() != Constants.WeaponType.SKS:
+			combat.weapon_index = combat.WEAPON_ORDER.find(Constants.WeaponType.SKS)  # the scope is on the rifle
+		play.scoped = on)
 	$UI/PlayHud/PunjiButton.pressed.connect(func(): _place_trap(Constants.TrapType.PUNJI))
 	$UI/PlayHud/TripwireButton.pressed.connect(func(): _place_trap(Constants.TrapType.TRIPWIRE))
 	EventBus.player_damaged.connect(func(amount: float): show_status("Trúng đạn! −%d máu" % amount))
@@ -102,7 +112,7 @@ func _ready():
 	EventBus.ambush_started.connect(func(): show_status("Phục kích! 5 giây trước khi địch bắn trả"))
 	EventBus.enemy_killed.connect(func(_e): show_status("Hạ một lính địch"))
 	EventBus.trap_triggered.connect(func(_t, _e): show_status("Bẫy đã sập"))
-	_command_controls = [$UI/LayerUp, $UI/LayerDown, $UI/LayerLabel, build_button, forage_button, play_button]
+	_command_controls = [$UI/LayerUp, $UI/LayerDown, $UI/LayerLabel, build_button, forage_button, play_button, $UI/RolesButton]
 	EventBus.stat_critical.connect(func(stat: int): show_status("%s sắp cạn!" % SurvivalManager.STAT_NAMES[stat]))
 	EventBus.exposure_raid_triggered.connect(func(): show_status("Địch phát hiện hầm — càn quét!"))
 	EventBus.character_died.connect(_on_character_died)
@@ -204,6 +214,7 @@ func get_save_data() -> Dictionary:
 		"stats": stats,
 		"resources": GameManager.resources.duplicate(),
 		"play_lock": squad.characters.find(play_lock) if play_lock else -1,
+		"roles": squad.characters.map(func(m): return squad_ai.role_for(m)),
 		"characters": characters,
 		"fallen": _fallen.duplicate(),
 		"detected_entrances": detected,
@@ -245,6 +256,9 @@ func _restore(data: Dictionary):
 	for e in data["detected_entrances"]:
 		spawner.detected_entrances.append(_array_to_vec(e))
 	combat.weapon_index = int(data["weapon"])
+	var saved_roles: Array = data.get("roles", [])
+	for i in mini(saved_roles.size(), squad.characters.size()):
+		squad_ai.roles[squad.characters[i]] = str(saved_roles[i])
 	var lock := int(data.get("play_lock", -1))
 	if lock >= 0 and lock < squad.characters.size() and squad.characters[lock].is_alive:
 		play_lock = squad.characters[lock]
@@ -357,7 +371,11 @@ func enter_play(c: GameCharacter = null) -> bool:
 	squad.view_layer = 0
 	rooms.set_view_layer(0)
 	play.attach(c)
-	show_status("Vào vai %s" % c.stats.display_name)
+	var jobs: PackedStringArray = []
+	for m in squad.characters:
+		if m != c and m.is_alive and not m.is_away:
+			jobs.append("%s: %s" % [m.stats.display_name, {"guard": "canh cửa hầm", "scout": "đi trinh sát", "worker": "ở lại hầm"}[squad_ai.role_for(m)]])
+	show_status("Vào vai %s" % c.stats.display_name + ("  ·  " + "  ·  ".join(jobs) if not jobs.is_empty() else ""), 4.0)
 	return true
 
 func exit_play() -> bool:
@@ -385,6 +403,16 @@ func _pick_player() -> GameCharacter:
 			best = c
 	return best
 
+# Opaque dark panel for the picker / jobs dialogs (the default one lets the HUD show through)
+static func _dialog_panel() -> PanelContainer:
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.09, 0.07, 0.96)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(18)
+	panel.add_theme_stylebox_override("panel", style)
+	return panel
+
 # "Vào vai": the committed character, or — first time / after they fell — choose one
 func _on_play_pressed():
 	if play_lock and play_lock.is_alive:
@@ -394,7 +422,7 @@ func _on_play_pressed():
 
 func _show_picker():
 	if _picker: _picker.queue_free()
-	var panel := PanelContainer.new()
+	var panel := _dialog_panel()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -407,7 +435,7 @@ func _show_picker():
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 	var note := Label.new()
-	note.text = "Đã chọn thì không đổi được cho tới khi người đó hy sinh"
+	note.text = "Đã chọn thì không đổi được cho tới khi người đó hy sinh · những người còn lại tự làm việc theo vai trò"
 	note.add_theme_font_size_override("font_size", 16)
 	note.modulate = Color(1, 0.85, 0.6)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -417,7 +445,7 @@ func _show_picker():
 		b.custom_minimum_size = Vector2(560, 64)
 		b.add_theme_font_size_override("font_size", 20)
 		var s := c.stats
-		b.text = "%s   ·   Máu %d   Ẩn nấp %d   Chiến đấu %d   Đào %d" % [s.display_name, int(s.hp), s.stealth, s.combat_skill, s.dig_speed]
+		b.text = "%s (%s)  ·  Máu %d  Ẩn nấp %d  Chiến đấu %d  Đào %d" % [s.display_name, SquadAI.ROLE_NAMES[squad_ai.role_for(c)], int(s.hp), s.stealth, s.combat_skill, s.dig_speed]
 		if not c.is_alive:
 			b.text = "%s   ·   đã hy sinh" % s.display_name
 			b.disabled = true
@@ -436,6 +464,65 @@ func _show_picker():
 	box.add_child(cancel)
 	$UI.add_child(panel)
 	_picker = panel
+
+# "Giao việc": each mate's job (guard / scout / worker) — ★ marks the one their skills suit
+var _roles_panel: Control
+
+func _show_roles():
+	if _roles_panel: _roles_panel.queue_free()
+	var panel := _dialog_panel()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var title := Label.new()
+	title.text = "Giao việc cho đồng đội"
+	title.add_theme_font_size_override("font_size", 28)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var note := Label.new()
+	note.text = "Canh gác: giữ cửa hầm, bắn địch tới gần · Trinh sát: lẩn trong bụi quan sát, chỉ bắn trả · Hậu cần: ở lại hầm làm việc\n★ = hợp sở trường · có tác dụng khi bạn vào vai"
+	note.add_theme_font_size_override("font_size", 15)
+	note.modulate = Color(1, 0.85, 0.6)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(note)
+	for c in squad.characters:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var name_label := Label.new()
+		name_label.custom_minimum_size = Vector2(170, 0)
+		name_label.add_theme_font_size_override("font_size", 20)
+		name_label.text = c.stats.display_name
+		row.add_child(name_label)
+		var group := ButtonGroup.new()
+		for role in ["guard", "scout", "worker"]:
+			var b := Button.new()
+			b.toggle_mode = true
+			b.button_group = group
+			b.custom_minimum_size = Vector2(150, 56)
+			b.add_theme_font_size_override("font_size", 19)
+			b.text = SquadAI.ROLE_NAMES[role] + (" ★" if SquadAI.role_of(c) == role else "")
+			b.button_pressed = squad_ai.role_for(c) == role
+			b.disabled = not c.is_alive
+			b.toggled.connect(func(on: bool): if on: squad_ai.set_role(c, role))
+			row.add_child(b)
+		if not c.is_alive:
+			name_label.text += " (hy sinh)"
+		elif c == play.character:
+			name_label.text += " (bạn)"
+		box.add_child(row)
+	var done := Button.new()
+	done.text = "Xong"
+	done.custom_minimum_size = Vector2(0, 52)
+	done.add_theme_font_size_override("font_size", 20)
+	done.pressed.connect(func():
+		_roles_panel.queue_free()
+		_roles_panel = null)
+	box.add_child(done)
+	$UI.add_child(panel)
+	_roles_panel = panel
 
 func _close_picker():
 	if _picker:
@@ -479,6 +566,10 @@ func _process(_delta: float):
 	noise_bar.value = play.noise_level
 	var weapon_name := combat.weapon_label()
 	weapon_button.tooltip_text = weapon_name
+	if play.scoped and combat.current_weapon() != Constants.WeaponType.SKS:
+		play.scoped = false  # switched to the spear / a grenade
+	$UI/PlayHud/AimButton.set_pressed_no_signal(play.scoped)
+	$UI/PlayHud/Crosshair.visible = play.scope_amount() < 0.5
 	weapon_button.icon = load(ICON_DIR + WEAPON_ICONS[combat.current_weapon()] + ".svg")
 	weapon_button.text = weapon_name.get_slice("(", 1).trim_suffix(")") if "(" in weapon_name else ""  # ammo count
 	var dig_pct := int(play.character.play_dig_fraction() * 100) if play.character.body_mesh.action == "dig" else -1

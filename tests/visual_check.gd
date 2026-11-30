@@ -49,6 +49,8 @@ func _ready():
 			world.play._pitch = -0.15
 		else:
 			world.play._yaw = PI * 0.75
+		if "--scope" in args:
+			world.play.scoped = true
 		if "--bigmap" in args:
 			world.mini_map.expanded = true
 			world.mini_map._layout()
@@ -58,6 +60,8 @@ func _ready():
 	# 2nd arg "picker": the Vào vai character choice
 	if args.size() > 1 and args[1] == "picker":
 		world._on_play_pressed()
+	if "--roles" in args:
+		world._show_roles()
 	# 2nd arg "play-combat": surface view east with three soldiers ahead, a punji trap and an explosion
 	if args.size() > 1 and args[1] == "play-combat":
 		world.enter_play()

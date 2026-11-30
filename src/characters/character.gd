@@ -94,7 +94,10 @@ func _physics_process(delta: float):
 # --- Play mode: the player drives this body with physics (collides with soil via the GridMaps) ---
 
 const WALK_SPEED: float = 3.5
-const CROUCH_SPEED: float = 1.5
+const CROUCH_SPEED: float = 1.2
+const ACCEL: float = 14.0        # m/s²: speeds up / slows down over ~0.25 s instead of snapping
+const TURN_RATE: float = 12.0    # body turns towards where it goes (exponential, ~0.2 s)
+const SCOPED_SPEED_FACTOR: float = 0.45
 const CRAWL_SPEED: float = 0.9   # crouching underground = crawling on hands and knees through the tunnel
 const CLIMB_SPEED: float = 2.5
 const GRAVITY: float = 12.0
@@ -106,6 +109,8 @@ var climb_held: bool = false
 var dig_held: bool = false            # Play mode: "Đào" held → dig the cell ahead (or below)
 var dig_aim: Vector3 = Vector3.FORWARD  # camera's horizontal forward
 var dig_down: bool = false            # camera looking steeply down → dig a shaft under the feet
+var aim_scoped: bool = false          # looking through the scope: faces aim_yaw, moves slowly
+var aim_yaw: float = 0.0
 var dig_up: bool = false              # camera looking up → dig the cell overhead (from layer 1 it opens a new entrance)
 
 func start_play():
@@ -115,6 +120,7 @@ func start_play():
 	is_away = false
 	velocity = Vector3.ZERO
 	is_player_controlled = true
+	floor_snap_length = 0.35  # stay glued to the bumpy tunnel floor instead of skipping off it
 	body_mesh.action = ""
 	body_mesh.armed = true  # out on the ground: rifle in the hands
 
@@ -285,8 +291,11 @@ func _play_physics(delta: float):
 	var digging := _play_dig(delta)
 	var crawl := is_crawling()
 	var speed := 0.0 if digging else (CRAWL_SPEED if crawl else CROUCH_SPEED if crouching else WALK_SPEED)
-	velocity.x = move_dir.x * speed
-	velocity.z = move_dir.z * speed
+	if aim_scoped:
+		speed *= SCOPED_SPEED_FACTOR
+	var flat := Vector2(velocity.x, velocity.z).move_toward(Vector2(move_dir.x, move_dir.z) * speed, ACCEL * delta)
+	velocity.x = flat.x
+	velocity.z = flat.y
 	if climb_held and can_climb():
 		velocity.y = CLIMB_SPEED
 		if move_dir.length() < 0.1:  # drift to the shaft centre so the head clears the opening
@@ -298,8 +307,10 @@ func _play_physics(delta: float):
 	else:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
-	if move_dir.length() > 0.1 and not digging:
-		rotation.y = atan2(move_dir.x, move_dir.z)
+	if aim_scoped:
+		rotation.y = lerp_angle(rotation.y, aim_yaw, 1.0 - exp(-TURN_RATE * 2.0 * delta))
+	elif move_dir.length() > 0.1 and not digging:
+		rotation.y = lerp_angle(rotation.y, atan2(move_dir.x, move_dir.z), 1.0 - exp(-TURN_RATE * delta))
 	body_mesh.crouching = crouching
 	body_mesh.crawling = crawl and not (climb_held and can_climb())
 	cell = world_grid.world_to_cell(global_position + Vector3(0, 0.5, 0))

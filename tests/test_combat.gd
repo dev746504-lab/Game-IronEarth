@@ -217,24 +217,29 @@ func _ready():
 	_check(survival.stats[Constants.Stat.EXPOSURE] >= exposure + 10.0, "sniffed entrance raises exposure")
 	await _clear_enemies()
 
-	# 8b. Squad mates follow the player up an entrance and join the fight once it's on
+	# 8b. Squad mates do their own jobs: the guard (Ba Mười) goes up and holds the entrance, the worker
+	# (Chị Tư) stays below; nobody trails the player
+	_check(SquadAI.role_of(world.squad.characters[0]) == "guard" and SquadAI.role_of(world.squad.characters[1]) == "worker" \
+		and SquadAI.role_of(world.squad.characters[2]) == "scout", "roles from best skill")
 	world.squad_ai.enabled = true
-	c.global_position = g.cell_to_world(g.entrances[0]) * Vector3(1, 0, 1) + Vector3(4.0, 0.1, 0.0)
-	var mate: GameCharacter = null
-	for i in 60:
+	var ent: Vector3 = g.cell_to_world(g.entrances[0]) * Vector3(1, 0, 1)
+	c.global_position = ent + Vector3(30.0, 0.1, 0.0)  # the player is far off
+	var guard: GameCharacter = world.squad.characters[0]
+	var worker: GameCharacter = world.squad.characters[1]
+	for i in 80:
 		await _frames(10)
-		for m in world.squad.characters:
-			if m != c and m.is_alive and not m.is_away and m.global_position.y > -0.3:
-				mate = m
-		if mate: break
-	_check(mate != null, "a squad mate climbed out after the player")
-	if mate:
-		await _frames(120)  # catch up into the file behind the player
-		_check(mate in spawner.targets(), "enemies can target a mate on the ground")
-		var foe := _spawn_static(Constants.EnemyType.INFANTRY, mate.global_position + Vector3(0, 0, 12), 400.0)
-		combat.ambush_remaining = 5.0  # a fight is on
-		await _frames(240)
-		_check(foe.hp < 400.0, "the mate shoots at the enemy (hp %.0f)" % foe.hp)
+		if guard.global_position.y > -0.3 and world.squad_ai._arrived(guard, world.squad_ai._st.get(guard, {}).get("goal", Vector3.INF)):
+			break
+	_check(guard.global_position.y > -0.3, "the guard went up on their own")
+	_check(Vector2(guard.global_position.x - ent.x, guard.global_position.z - ent.z).length() < SquadAI.GUARD_POST_RADIUS + 2.0, "…and holds near the entrance, not by the player")
+	_check(worker.global_position.y < -0.5, "the worker stays below")
+	if guard.global_position.y > -0.3:
+		_check(guard in spawner.targets(), "enemies can target a mate on the ground")
+		var foe := _spawn_static(Constants.EnemyType.INFANTRY, guard.global_position + Vector3(0, 0, 12), 400.0)
+		for i in 48:  # within GUARD_RANGE: fires without waiting for a fight; ~2 s per shot, half miss
+			await _frames(10)
+			if foe.hp < 400.0: break
+		_check(foe.hp < 400.0, "the guard shoots an enemy coming close (hp %.0f)" % foe.hp)
 	await _clear_enemies()
 	combat.ambush_remaining = 0.0
 	world.squad_ai.enabled = false

@@ -462,6 +462,34 @@ grow_vertical = 0
 theme_override_font_sizes/font_size = 30
 text = "Bắn"
 
+[node name="RolesHudButton" type="Button" parent="UI/PlayHud"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -280.0
+offset_top = 64.0
+offset_right = -200.0
+offset_bottom = 144.0
+grow_horizontal = 0
+text = "Giao việc"
+
+[node name="AimButton" type="Button" parent="UI/PlayHud"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -168.0
+offset_top = -440.0
+offset_right = -64.0
+offset_bottom = -336.0
+grow_horizontal = 0
+grow_vertical = 0
+toggle_mode = true
+text = "Ngắm"
+
 [node name="WeaponButton" type="Button" parent="UI/PlayHud"]
 layout_mode = 1
 anchors_preset = 3
@@ -527,6 +555,21 @@ theme_override_constants/outline_size = 4
 text = "+"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="RolesButton" type="Button" parent="UI"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -868.0
+offset_top = -96.0
+offset_right = -668.0
+offset_bottom = -16.0
+grow_horizontal = 0
+grow_vertical = 0
+theme_override_font_sizes/font_size = 26
+text = "Giao việc"
 
 [node name="PauseButton" type="Button" parent="UI"]
 offset_left = 16.0

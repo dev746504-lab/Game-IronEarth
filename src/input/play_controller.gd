@@ -42,6 +42,14 @@ var lamp_on: bool = true
 var noise_level: float = 0.0
 var climb_button_held: bool = false
 var dig_button_held: bool = false
+# Scope (SKS): the camera moves into the eye and zooms; the body is hidden behind the ScopeOverlay
+const SCOPE_FOV: float = 22.0
+const SCOPE_BLEND_SPEED: float = 6.0   # per second (~0.2 s in, smoothstepped)
+const SCOPE_EYE_HEIGHT: float = 1.55
+const SCOPE_CROUCH_EYE_HEIGHT: float = 1.0
+var scoped: bool = false
+var _scope_blend: float = 0.0
+var _base_fov: float = 70.0
 var _crawl_blend: float = 0.0
 var _shaft_blend: float = 0.0
 
@@ -59,8 +67,12 @@ var renderer: WorldRenderer
 @onready var camera: Camera3D = $SpringArm3D/Camera3D
 
 func _ready():
+	_base_fov = camera.fov
 	set_process(false)
 	set_process_unhandled_input(false)
+
+func scope_amount() -> float:
+	return smoothstep(0.0, 1.0, _scope_blend)
 
 func is_active() -> bool:
 	return character != null
@@ -101,6 +113,9 @@ func detach(force: bool = false) -> bool:
 	_joy_index = -1
 	_look_index = -1
 	_joy_vector = Vector2.ZERO
+	scoped = false
+	_scope_blend = 0.0
+	camera.fov = _base_fov
 	noise_level = 0.0
 	if cycle: cycle.underground_blend = 0.0
 	if renderer: renderer.set_focus_layer(-1)
@@ -135,8 +150,11 @@ func _unhandled_input(event: InputEvent):
 		if event.index == _joy_index:
 			_joy_vector = ((event.position - _joy_origin) / JOY_RADIUS).limit_length(1.0)
 		elif event.index == _look_index:
-			_yaw -= event.relative.x * LOOK_SENSITIVITY
-			_pitch = clampf(_pitch - event.relative.y * LOOK_SENSITIVITY, -1.2, 0.5)
+			var sens := LOOK_SENSITIVITY * camera.fov / _base_fov  # zoomed in → finer aim
+			_yaw -= event.relative.x * sens
+			_pitch = clampf(_pitch - event.relative.y * sens, -1.2, 0.5)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		scoped = not scoped
 
 func _process(delta: float):
 	var input := _joy_vector
@@ -153,6 +171,11 @@ func _process(delta: float):
 	character.dig_aim = Basis(Vector3.UP, _yaw) * Vector3(0, 0, -1)
 	character.dig_down = _pitch < -0.75
 	character.dig_up = _pitch > 0.3  # pitch range is −1.2 … 0.5
+	if scoped and (character.is_mantling() or (character.climb_held and character.can_climb()) or character.is_crawling()):
+		scoped = false  # hands busy
+	character.aim_scoped = scoped
+	character.aim_yaw = _yaw + PI  # body faces where the camera looks
+	character.body_mesh.aiming = scoped
 	_follow(delta)
 	_update_noise_and_exposure(delta)
 
@@ -171,8 +194,17 @@ func _follow(delta: float):
 	spring_arm.rotation.x = lerpf(pitch, minf(pitch, SHAFT_PITCH), k)
 	spring_arm.spring_length = lerpf(lerpf(lerpf(ARM_SURFACE, ARM_TUNNEL, under), CRAWL_ARM, kc), SHAFT_ARM, k)
 	camera.h_offset = _clear_offset(lerpf(lerpf(lerpf(OFFSET_SURFACE, OFFSET_TUNNEL, under), CRAWL_OFFSET, kc), 0.0, k))
+	# Scope: into the eye, zoomed
+	_scope_blend = move_toward(_scope_blend, 1.0 if scoped else 0.0, delta * SCOPE_BLEND_SPEED)
+	var ks := scope_amount()
+	if ks > 0.0:
+		var eye := SCOPE_CROUCH_EYE_HEIGHT if character.crouching else SCOPE_EYE_HEIGHT
+		global_position.y = lerpf(global_position.y, character.global_position.y + eye, ks)
+		spring_arm.spring_length = lerpf(spring_arm.spring_length, 0.0, ks)
+		camera.h_offset = lerpf(camera.h_offset, 0.0, ks)
+	camera.fov = lerpf(_base_fov, SCOPE_FOV, ks)
 	# Tight tunnel pulls the camera in: hide the body so it becomes first-person instead of a wall of capsule
-	character.body_mesh.visible = spring_arm.get_hit_length() > 0.9
+	character.body_mesh.visible = spring_arm.get_hit_length() > 0.9 and ks < 0.5
 	if renderer:
 		renderer.set_focus_layer(maxi(0, character.cell.y))
 	if cycle:
