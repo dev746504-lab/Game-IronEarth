@@ -4,6 +4,7 @@ extends Control
 # Pause overlay (button, or automatically when the app goes to the background).
 
 signal save_and_quit_pressed
+signal settings_pressed
 
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -26,6 +27,7 @@ func _ready():
 	title.add_theme_color_override("font_color", Color(0.95, 0.85, 0.6))
 	box.add_child(title)
 	box.add_child(_button("Chơi tiếp", close))
+	box.add_child(_button("Cài đặt", settings_pressed.emit))
 	box.add_child(_button("Lưu và về menu", save_and_quit_pressed.emit))
 
 func open():

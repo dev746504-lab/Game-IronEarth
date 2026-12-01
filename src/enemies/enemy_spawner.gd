@@ -1,7 +1,11 @@
 class_name EnemySpawner
 extends Node3D
 
-# Daily patrols (escalating by day), entrance sniffing, and raids when exposure hits 100.
+# Daily patrols (escalating by day), entrance sniffing, raids when exposure hits 100, and two kinds
+# of operations: a sweep (trận càn) every SWEEP_EVERY days — a line of soldiers enters from one side,
+# crosses the whole area looking into the hiding spots along its lanes, and leaves; and hunts (đi lùng)
+# — a small squad sent to search around a spot after exposure passes HUNT_EXPOSURE, an enemy is killed,
+# or a dog sniffs out an entrance.
 
 const ENEMY_SCENE: PackedScene = preload("res://scenes/characters/enemy.tscn")
 const E_INF := Constants.EnemyType.INFANTRY
@@ -9,10 +13,23 @@ const E_DOG := Constants.EnemyType.SCOUT_DOG
 const E_FLAME := Constants.EnemyType.FLAMETHROWER
 # GDD escalation, trimmed for the 15-day MVP and mobile perf: the latest phase whose `from` ≤ day applies
 const ESCALATION: Array[Dictionary] = [
-	{ "from": 1, "types": [E_INF],                  "count": [2, 3], "phase": "Trinh sát" },
-	{ "from": 5, "types": [E_INF, E_INF, E_DOG],        "count": [3, 5], "phase": "Lùng sục" },
-	{ "from": 8, "types": [E_INF, E_INF, E_DOG, E_FLAME], "count": [4, 7], "phase": "Tấn công" },
+	{ "from": 1, "types": [E_INF],                  "count": [4, 6], "phase": "Trinh sát" },
+	{ "from": 5, "types": [E_INF, E_INF, E_DOG],        "count": [6, 9], "phase": "Lùng sục" },
+	{ "from": 8, "types": [E_INF, E_INF, E_DOG, E_FLAME], "count": [8, 12], "phase": "Tấn công" },
 ]
+const MAX_ENEMIES: int = 26             # alive at once, garrisons included (mobile: ~19k triangles each)
+const SWEEP_FIRST_DAY: int = 2
+const SWEEP_EVERY: int = 3              # days 2, 5, 8, 11, 14
+const SWEEP_DELAY: float = 10.0         # seconds after dawn
+const SWEEP_LINE: Array[int] = [8, 12]  # soldiers in the line (+ day / 3, capped by MAX_ENEMIES)
+const SWEEP_STEP: float = 10.0          # metres between lane points
+const SWEEP_LOOK: float = 7.0           # hiding spots this close to a lane point get looked into
+const HUNT_SIZE: Array[int] = [3, 4]
+const HUNT_RADIUS: float = 15.0
+const HUNT_EXPOSURE: float = 60.0
+const HUNT_COOLDOWN: float = 40.0       # seconds between hunts
+const AREA_MIN := Vector2(-8.0, -8.0)   # where operations walk (the grid's ground and a margin)
+const AREA_MAX := Vector2(72.0, 72.0)
 const SNIFF_EXPOSURE: float = 10.0
 const FELL_IN_EXPOSURE: float = 10.0
 const RAID_BOMBS: int = 6
@@ -27,27 +44,55 @@ var cover: SurfaceCover
 var survival: SurvivalManager
 var squad: SquadManager
 var allies: SquadManager
+var camps: EnemyCamps  # their strongholds: patrols, sweeps and hunts only come from sides they still hold
 var play: PlayController
 var combat: CombatManager
 var cycle: DayNightCycle
 var enemies: Array[Enemy] = []
 var detected_entrances: Array[Vector3i] = []
+var operations: bool = true  # automatic sweeps and hunts (tests switch them off)
+var sweep_active: bool = false
+var _hunt_cooldown: float = 0.0
 
 func _ready():
 	EventBus.day_changed.connect(_on_day_changed)
 	EventBus.exposure_raid_triggered.connect(start_raid)
+	EventBus.enemy_killed.connect(func(e): if operations: start_hunt(e.global_position, "kill"))
+	EventBus.stat_changed.connect(func(stat: int, old: float, new: float):
+		if operations and stat == Constants.Stat.EXPOSURE and old < HUNT_EXPOSURE and new >= HUNT_EXPOSURE:
+			start_hunt(_hunt_target_for_exposure(), "exposure"))
+
+func _physics_process(delta: float):
+	_hunt_cooldown = maxf(0.0, _hunt_cooldown - delta)
+	if sweep_active and not enemies.any(func(e): return e.leave_after):
+		sweep_active = false
+		EventBus.sweep_ended.emit()
 
 func _on_day_changed(day: int):
 	detected_entrances.clear()  # dogs sniff again each day
 	spawn_for_day(day)
+	if operations and is_sweep_day(day):
+		await get_tree().create_timer(SWEEP_DELAY).timeout
+		start_sweep(day)
+
+static func is_sweep_day(day: int) -> bool:
+	return day >= SWEEP_FIRST_DAY and (day - SWEEP_FIRST_DAY) % SWEEP_EVERY == 0
 
 func spawn_for_day(day: int):
-	for e in enemies.duplicate():
-		e.queue_free()
-	enemies.clear()
+	for e in enemies.duplicate():  # yesterday's patrols go; garrisons stay at their posts
+		if e.post_camp < 0:
+			enemies.erase(e)
+			e.queue_free()
+	if camps:
+		camps.reinforce(day)
+	if _open_sides().is_empty(): return  # every stronghold is ours: nowhere for patrols to come from
 	var phase := phase_for_day(day)
-	for i in randi_range(phase["count"][0], phase["count"][1]):
+	for i in mini(randi_range(phase["count"][0], phase["count"][1]), room_left()):
 		spawn(phase["types"].pick_random(), edge_point())
+
+func _open_sides() -> Array[String]:
+	if camps == null: return ["west", "north", "south"] as Array[String]
+	return camps.open_sides()
 
 static func phase_for_day(day: int) -> Dictionary:
 	var result: Dictionary = ESCALATION[0]
@@ -55,6 +100,108 @@ static func phase_for_day(day: int) -> Dictionary:
 		if day >= p["from"]:
 			result = p
 	return result
+
+func room_left() -> int:
+	return MAX_ENEMIES - enemies.filter(func(e): return e.hp > 0.0).size()
+
+# --- Trận càn: a line from one side to the other, looking into the hiding spots on the way ---
+
+func start_sweep(day: int, side: String = "") -> int:
+	if side == "":
+		var sides := _open_sides()
+		if sides.is_empty(): return 0  # no stronghold left to launch it from
+		side = sides.pick_random()
+	var n := mini(randi_range(SWEEP_LINE[0], SWEEP_LINE[1]) + day / 3, room_left())
+	if n <= 0: return 0
+	var types: Array = phase_for_day(day)["types"]
+	for i in n:
+		var lane := lerpf(AREA_MIN.x + 4.0, AREA_MAX.x - 4.0, (i + 0.5) / n)  # spread across the front
+		var points: Array[Vector3] = []
+		var t := AREA_MIN.x - 4.0
+		while t <= AREA_MAX.x + 4.0:
+			points.append(_sweep_point(side, lane, t))
+			t += SWEEP_STEP
+		var route: Array[Vector3] = []
+		for p in points:
+			route.append(p)
+			var spot := _hiding_spot_near(p, SWEEP_LOOK)
+			if spot != Vector3.INF:
+				route.append(spot)
+		route.append(_sweep_point(side, lane, AREA_MAX.x + 14.0))  # off past the far tree line
+		var e := spawn(types.pick_random(), route[0] + Vector3(0, 0.1, 0))
+		e.route = route
+		e.leave_after = true
+		e.searching = true
+	sweep_active = true
+	EventBus.sweep_started.emit(side)
+	return n
+
+# `along` runs from the entry side to the far side; `lane` across the front
+func _sweep_point(side: String, lane: float, along: float) -> Vector3:
+	match side:
+		"west": return Vector3(along, 0.0, lane)
+		"north": return Vector3(lane, 0.0, along)
+	return Vector3(lane, 0.0, AREA_MAX.y + AREA_MIN.y - along)  # south → north
+
+func _hiding_spot_near(p: Vector3, radius: float) -> Vector3:
+	if cover == null: return Vector3.INF
+	var best := Vector3.INF
+	var best_d := radius
+	for q in cover._patches:
+		var d := Vector2(q.x - p.x, q.y - p.z).length()
+		if d < best_d:
+			best_d = d
+			best = Vector3(q.x, 0.0, q.y)
+	return best
+
+# --- Đi lùng: a squad walks to a spot and searches the hiding places and entrances around it ---
+
+func start_hunt(target: Vector3, reason: String) -> int:
+	if _hunt_cooldown > 0.0 or _open_sides().is_empty(): return 0
+	var n := mini(randi_range(HUNT_SIZE[0], HUNT_SIZE[1]), room_left())
+	if n <= 0: return 0
+	_hunt_cooldown = HUNT_COOLDOWN
+	target.y = 0.0
+	var stops: Array[Vector3] = []
+	if cover:
+		for q in cover._patches:
+			if Vector2(q.x - target.x, q.y - target.z).length() < HUNT_RADIUS:
+				stops.append(Vector3(q.x, 0.0, q.y))
+	for e in world_grid.entrances:
+		var w := world_grid.cell_to_world(e)
+		if Vector2(w.x - target.x, w.z - target.z).length() < HUNT_RADIUS:
+			stops.append(Vector3(w.x + Constants.CELL_SIZE, 0.0, w.z))  # beside the hole, not in it
+	stops.shuffle()
+	var start := _edge_nearest(target)
+	var day := cycle.current_day if cycle else 1
+	var types: Array = [E_INF, E_INF, E_DOG] if day >= 5 else [E_INF]
+	for i in n:
+		var route: Array[Vector3] = [target]
+		route.append_array(stops.slice(i % maxi(1, stops.size()), (i % maxi(1, stops.size())) + 3))
+		var e := spawn(types.pick_random(), start + Vector3(randf_range(-3, 3), 0.1, randf_range(-3, 3)))
+		e.route = route
+		e.searching = true
+	EventBus.hunt_started.emit(target, reason)
+	return n
+
+func _hunt_target_for_exposure() -> Vector3:
+	var player := get_player()
+	if player and player.global_position.y > -0.5:
+		return player.global_position
+	if world_grid.entrances.is_empty(): return Vector3(32, 0, 32)
+	return world_grid.cell_to_world(world_grid.entrances.pick_random())
+
+func _edge_nearest(p: Vector3) -> Vector3:
+	var w := Constants.GRID_WIDTH * Constants.CELL_SIZE
+	var l := Constants.GRID_LENGTH * Constants.CELL_SIZE
+	var options := []
+	var sides := _open_sides()
+	if "west" in sides: options.append(Vector3(-6.0, 0.0, clampf(p.z, 0, l)))
+	if "north" in sides: options.append(Vector3(clampf(p.x, 0, w), 0.0, -6.0))
+	if "south" in sides: options.append(Vector3(clampf(p.x, 0, w), 0.0, l + 6.0))
+	if options.is_empty(): return Vector3(-6.0, 0.0, clampf(p.z, 0, l))
+	options.sort_custom(func(a, b): return a.distance_to(p) < b.distance_to(p))
+	return options[0]
 
 func spawn(type: int, pos: Vector3) -> Enemy:
 	var e: Enemy = ENEMY_SCENE.instantiate()
@@ -79,10 +226,11 @@ func random_patrol_point(rng: RandomNumberGenerator) -> Vector3:
 func edge_point() -> Vector3:
 	var w := Constants.GRID_WIDTH * Constants.CELL_SIZE
 	var l := Constants.GRID_LENGTH * Constants.CELL_SIZE
-	match randi() % 3:
-		0: return Vector3(-6.0, 0.1, randf_range(0, l))
-		1: return Vector3(randf_range(0, w), 0.1, -6.0)
-		_: return Vector3(randf_range(0, w), 0.1, l + 6.0)
+	var sides := _open_sides()
+	match sides.pick_random() if not sides.is_empty() else "west":
+		"west": return Vector3(-6.0, 0.1, randf_range(0, l))
+		"north": return Vector3(randf_range(0, w), 0.1, -6.0)
+	return Vector3(randf_range(0, w), 0.1, l + 6.0)
 
 func get_player() -> GameCharacter:
 	if play and play.is_active() and play.character.is_alive:
@@ -127,6 +275,8 @@ func alert_all(pos: Vector3, radius: float):
 
 func on_entrance_sniffed(cell: Vector3i):
 	detected_entrances.append(cell)
+	if operations:
+		start_hunt(world_grid.cell_to_world(cell), "sniffed")
 	survival.modify(Constants.Stat.EXPOSURE, SNIFF_EXPOSURE)
 	EventBus.entrance_detected.emit(cell)
 

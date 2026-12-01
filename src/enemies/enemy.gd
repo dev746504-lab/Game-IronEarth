@@ -46,6 +46,14 @@ var _look_around: float = 0.0
 var _bleed_time: float = 0.0
 var _sniff_timer: float = 0.0
 var foe: GameCharacter  # who it is shooting at
+# Orders from the spawner (sweeps / hunts): points to visit in turn instead of random patrol points;
+# `leave_after` = walk off the map at the end (a sweep line). `searching` = sharper eyes.
+var route: Array[Vector3] = []
+var post_camp: int = -1  # garrison of EnemyCamps.CAMPS[post_camp]: patrols around it
+var leave_after: bool = false
+var searching: bool = false
+const SEARCH_SIGHT_FACTOR: float = 1.25
+const SEARCH_CONCEAL_FACTOR: float = 0.6  # instead of SurfaceCover's 0.35: they look into the bushes
 var _spot: float = 0.0   # 0 → 1 while someone stays in sight; ATTACK at 1
 var _stuck: float = 0.0  # no navmesh: walking into cover for a while → pick another way
 
@@ -58,7 +66,7 @@ func setup(p_type: int, p_spawner: EnemySpawner):
 	spawner = p_spawner
 	rng.randomize()
 	body_mesh.set_look("soldier", data["color"])  # uniform shade per enemy type
-	waypoint = spawner.random_patrol_point(rng)
+	waypoint = pick_waypoint()
 
 func _physics_process(delta: float):
 	if hp <= 0.0: return
@@ -73,9 +81,14 @@ func _physics_process(delta: float):
 	body_mesh.aiming = state == State.ATTACK
 	match state:
 		State.PATROL:
-			target = waypoint
-			if _flat_distance(waypoint) < 1.0:
-				waypoint = spawner.random_patrol_point(rng)
+			if not route.is_empty():
+				target = route[0]
+				if _flat_distance(route[0]) < 1.2:
+					_next_route_point()
+			else:
+				target = waypoint
+				if _flat_distance(waypoint) < 1.0:
+					waypoint = pick_waypoint()
 		State.INVESTIGATE:
 			target = last_known
 			if _flat_distance(last_known) < 1.5:
@@ -152,9 +165,11 @@ func _sight_range(player: GameCharacter) -> float:
 	if player.crouching:
 		sight *= CROUCH_SIGHT_FACTOR
 		if spawner.cover and spawner.cover.conceals(player.global_position):
-			sight *= SurfaceCover.CONCEAL_SIGHT_FACTOR
+			sight *= SEARCH_CONCEAL_FACTOR if searching else SurfaceCover.CONCEAL_SIGHT_FACTOR
 	if player.global_position.y < -0.3:
 		sight *= SHAFT_SIGHT_FACTOR
+	if searching:
+		sight *= SEARCH_SIGHT_FACTOR
 	return sight
 
 func _try_shoot(player: GameCharacter):
@@ -183,7 +198,10 @@ func _move_towards(target: Vector3, speed: float, delta: float):
 	if to.length() > 0.5:
 		var dir := to.normalized()
 		if _hole_ahead(dir):
-			_back_to_patrol()  # lost the trail at a hole / don't walk into tunnels
+			if state == State.PATROL and not route.is_empty():
+				_next_route_point()  # don't walk into the tunnels: on to the next point
+			else:
+				_back_to_patrol()  # lost the trail at a hole
 		else:
 			move = dir * speed
 			if state != State.ATTACK:
@@ -196,7 +214,25 @@ func _move_towards(target: Vector3, speed: float, delta: float):
 	_stuck = _stuck + delta if move.length() > 0.1 and Vector2(real.x, real.z).length() < speed * 0.3 else 0.0
 	if _stuck > 1.5:
 		_stuck = 0.0
-		_back_to_patrol()
+		if state == State.PATROL and not route.is_empty():
+			_next_route_point()
+		else:
+			_back_to_patrol()
+
+func pick_waypoint() -> Vector3:
+	if post_camp >= 0:
+		var a := rng.randf() * TAU
+		return EnemyCamps.CAMPS[post_camp]["pos"] + Vector3(cos(a), 0, sin(a)) * rng.randf_range(1.5, EnemyCamps.POST_RADIUS)
+	return spawner.random_patrol_point(rng)
+
+func _next_route_point():
+	route.remove_at(0)
+	if route.is_empty():
+		if leave_after:
+			queue_free()  # the sweep line has passed: off the map
+		else:
+			searching = false  # hunt over: back to normal patrols
+			waypoint = pick_waypoint()
 
 func _hole_ahead(dir: Vector3) -> bool:
 	var g := spawner.world_grid
@@ -225,7 +261,7 @@ func _lose_track():
 
 func _back_to_patrol():
 	state = State.PATROL
-	waypoint = spawner.random_patrol_point(rng)
+	waypoint = pick_waypoint()
 
 func take_damage(amount: float):
 	if hp <= 0.0: return

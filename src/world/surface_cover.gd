@@ -113,6 +113,8 @@ func _clear(p: Vector2, radius: float) -> bool:
 	if absf(p.x + 6.0) < radius + 2.0 and p.y > -8.0 and p.y < 72.0: return false
 	if absf(p.y + 6.0) < radius + 2.0 and p.x > -8.0 and p.x < 72.0: return false
 	if absf(p.y - 70.0) < radius + 2.0 and p.x > -8.0 and p.x < 72.0: return false
+	for c in EnemyCamps.CAMPS:  # the strongholds' ground stays clear
+		if p.distance_to(Vector2(c["pos"].x, c["pos"].z)) < radius + 10.0: return false
 	for t in _taken:
 		if p.distance_to(Vector2(t.x, t.y)) < radius + t.z + 0.8: return false
 	return true

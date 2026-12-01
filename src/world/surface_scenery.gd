@@ -30,7 +30,7 @@ func _ready():
 	cover = SurfaceCover.new()
 	cover.scenery = self
 	add_child(cover)
-	cover.build(GameManager.low_spec)
+	cover.build(GameManager.quality() != "high")  # the short-grass carpet only on high
 	_build_walls()
 
 func _build_ground():

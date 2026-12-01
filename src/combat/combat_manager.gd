@@ -4,7 +4,7 @@ extends Node
 # The player's weapons in Play mode, the ambush window, grenades/explosions, and damage to the player.
 # GDD combat flow: shoot from concealment → 2× damage and 5 s before enemies return fire → retreat underground.
 
-const WEAPON_ORDER: Array[int] = [Constants.WeaponType.SPEAR, Constants.WeaponType.SKS, Constants.WeaponType.GRENADE]
+const BURST_GAP: float = 2.0  # loud shots closer together than this count once for exposure (an AK burst)
 const ALERT_RADIUS: float = 45.0      # enemies this close react to a gunshot/explosion
 const SHOT_EXPOSURE: float = 15.0     # GDD: SKS "increases exposure by 15%"
 const GRENADE_EXPOSURE: float = 20.0
@@ -14,28 +14,43 @@ const MELEE_FACING_DOT: float = 0.3
 var play: PlayController
 var spawner: EnemySpawner
 var survival: SurvivalManager
-var weapon_index: int = 1  # SKS
+var weapon_index: int = 1  # the rifle
+var gun: int = Constants.WeaponType.SKS  # which rifle is carried (GameManager settings)
+var trigger_held: bool = false  # fire button down: automatic weapons keep firing
+var _shot_cooldown: float = 0.0
+var _last_loud: float = -100.0
 var ambush_remaining: float = 0.0
 var ambush_active: bool:
 	get: return ambush_remaining > 0.0
 
 func _process(delta: float):
+	_shot_cooldown -= delta
+	if trigger_held and _shot_cooldown <= 0.0 and Constants.WEAPON_DATA[current_weapon()].get("auto", false):
+		fire()
 	if ambush_remaining > 0.0:
 		ambush_remaining -= delta
 		if ambush_remaining <= 0.0:
 			EventBus.ambush_ended.emit()
 
+# Spear, the carried rifle, grenades
+func weapon_order() -> Array[int]:
+	return [Constants.WeaponType.SPEAR, gun, Constants.WeaponType.GRENADE]
+
 func current_weapon() -> int:
-	return WEAPON_ORDER[weapon_index]
+	return weapon_order()[weapon_index]
 
 func cycle_weapon():
-	weapon_index = (weapon_index + 1) % WEAPON_ORDER.size()
+	weapon_index = (weapon_index + 1) % weapon_order().size()
+
+func is_gun(w: int) -> bool:
+	return w in Constants.GUNS
 
 func weapon_label() -> String:
 	var w := current_weapon()
 	var weapon_name: String = Constants.WEAPON_DATA[w]["name"]
 	match w:
-		Constants.WeaponType.SKS: return "%s (%d)" % [weapon_name, int(survival.stats[Constants.Stat.AMMO])]
+		Constants.WeaponType.SKS, Constants.WeaponType.AK, Constants.WeaponType.MOSIN:
+			return "%s (%d)" % [weapon_name, int(survival.stats[Constants.Stat.AMMO])]
 		Constants.WeaponType.GRENADE: return "%s (%d)" % [weapon_name, GameManager.resources.get("grenade", 0)]
 	return weapon_name
 
@@ -45,7 +60,9 @@ func fire() -> String:
 	if c == null: return ""
 	var w := current_weapon()
 	var data: Dictionary = Constants.WEAPON_DATA[w]
-	if w == Constants.WeaponType.SKS:
+	if _shot_cooldown > 0.0: return ""  # still working the bolt / between rounds
+	_shot_cooldown = data.get("interval", 0.3)
+	if is_gun(w):
 		if survival.stats[Constants.Stat.AMMO] < 1.0: return "Hết đạn"
 		survival.modify(Constants.Stat.AMMO, -1.0)
 	elif w == Constants.WeaponType.GRENADE:
@@ -63,10 +80,13 @@ func fire() -> String:
 
 	match w:
 		Constants.WeaponType.SPEAR: _melee(c, data, mult)
-		Constants.WeaponType.SKS: _shoot(c, data, mult)
 		Constants.WeaponType.GRENADE: _throw(c, data, mult)
+		_: _shoot(c, data, mult)
 	if loud:
-		survival.modify(Constants.Stat.EXPOSURE, SHOT_EXPOSURE if w == Constants.WeaponType.SKS else GRENADE_EXPOSURE)
+		var now := Time.get_ticks_msec() / 1000.0
+		if w == Constants.WeaponType.GRENADE or now - _last_loud > BURST_GAP:
+			survival.modify(Constants.Stat.EXPOSURE, GRENADE_EXPOSURE if w == Constants.WeaponType.GRENADE else SHOT_EXPOSURE)
+		_last_loud = now
 		spawner.alert_all(c.global_position, ALERT_RADIUS)
 	return ""
 
@@ -80,6 +100,14 @@ func _shoot(c: GameCharacter, data: Dictionary, mult: float):
 	c.body_mesh.aim_for(2.0)  # rifle up to the shoulder; lowered 2 s after the last shot
 	c.body_mesh.play_action("rifle_fire")
 	var ray := _aim_ray(data["range"])
+	var spread: float = data.get("spread", 0.0) * (0.35 if play.scoped else 1.0)
+	if spread > 0.0:  # random error inside a cone around the aim
+		var basis := play.camera.global_basis
+		var a := randf() * TAU
+		var r := sqrt(randf()) * spread
+		var dir := (ray[1] - ray[0]).normalized()
+		dir = (dir + basis.x * cos(a) * r + basis.y * sin(a) * r).normalized()
+		ray[1] = ray[0] + dir * data["range"]
 	Effects.muzzle_flash(c.get_parent(), c.global_position + Vector3(0, 1.3, 0))
 	Effects.sound(c.get_parent(), c.global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT)
 	var query := PhysicsRayQueryParameters3D.create(ray[0], ray[1], 1 | 4, [c.get_rid()])

@@ -19,6 +19,7 @@ func _frames(n: int):
 		await get_tree().physics_frame
 
 func _ready():
+	GameManager.use_test_settings()
 	var world = load("res://scenes/game/game_world.tscn").instantiate()
 	add_child(world)
 	var play: PlayController = world.play

@@ -51,6 +51,11 @@ func _ready():
 			world.play._yaw = PI * 0.75
 		if "--scope" in args:
 			world.play.scoped = true
+		if "--sweep" in args:
+			world.spawner.start_sweep(2, "west")
+		for gun_flag in [["--ak", Constants.WeaponType.AK], ["--mosin", Constants.WeaponType.MOSIN]]:
+			if gun_flag[0] in args:
+				world.combat.gun = gun_flag[1]
 		if "--bigmap" in args:
 			world.mini_map.expanded = true
 			world.mini_map._layout()
@@ -62,6 +67,8 @@ func _ready():
 		world._on_play_pressed()
 	if "--roles" in args:
 		world._show_roles()
+	if "--settings" in args:
+		world.settings_menu.open()
 	# 2nd arg "play-combat": surface view east with three soldiers ahead, a punji trap and an explosion
 	if args.size() > 1 and args[1] == "play-combat":
 		world.enter_play()

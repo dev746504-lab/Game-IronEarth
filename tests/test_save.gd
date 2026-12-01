@@ -17,6 +17,7 @@ func _frames(n: int):
 		await get_tree().process_frame
 
 func _ready():
+	GameManager.use_test_settings()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	SaveManager.save_path = TEST_SAVE
 	SaveManager.delete_save()

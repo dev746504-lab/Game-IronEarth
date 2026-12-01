@@ -18,6 +18,11 @@ signal enemy_killed(enemy: Node3D)
 signal trap_triggered(trap: Node3D, enemy: Node3D)
 signal player_damaged(amount: float)
 signal entrance_detected(cell: Vector3i)  # a scout dog sniffed out a tunnel entrance
+signal sweep_started(from_side: String)    # trận càn: a line of soldiers combs the whole area
+signal sweep_ended()
+signal camp_progress(camp: int, fraction: float)  # capturing an enemy stronghold (0–1)
+signal camp_captured(camp: int)                   # that side is ours now
+signal hunt_started(target: Vector3, reason: String)  # đi lùng: a squad searches around a spot
 signal forager_hit(character: Node3D)     # a forager ran into a patrol near the entrance
 
 # Survival events

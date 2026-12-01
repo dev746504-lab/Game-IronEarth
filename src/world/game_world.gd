@@ -40,6 +40,7 @@ var _fallen: Array[Dictionary] = []          # this run, for the end screen
 var _game_over: bool = false
 var game_over_screen: GameOverScreen
 var pause_menu: PauseMenu
+var settings_menu: SettingsMenu
 var mini_map: MiniMap
 var allies: SquadManager  # allied cells in their own tunnels (Tổ Tây, Tổ Nam)
 # Allied bases: an entrance over a 3×2 chamber on layer 1 (cell coords of the entrance column)
@@ -48,16 +49,21 @@ const ALLY_BASES: Array[Dictionary] = [
 	{ "name": "Tổ Nam", "x": 24, "z": 26 },
 ]
 var squad_ai: SquadAI
+var camps: EnemyCamps  # enemy strongholds; taking one makes that side ours
 var play_lock: GameCharacter  # GDD-style commitment: the chosen character is played until they fall
 var _picker: Control
 const ICON_DIR := "res://assets/ui/icons/"
 const HUD_ICONS := { "FireButton": "fire", "CrouchButton": "crouch", "ClimbButton": "climb", "DigButton": "dig",
 	"LootButton": "loot", "LampButton": "lamp", "ExitButton": "command",
 	"PunjiButton": "punji", "TripwireButton": "tripwire", "WeaponButton": "sks", "AimButton": "scope", "RolesHudButton": "roles" }
-const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponType.SKS: "sks", Constants.WeaponType.GRENADE: "grenade" }
+const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponType.SKS: "sks", Constants.WeaponType.GRENADE: "grenade",
+	Constants.WeaponType.AK: "ak", Constants.WeaponType.MOSIN: "mosin" }
 
 func _ready():
 	_set_hud_icons()
+	camps = EnemyCamps.new()
+	camps.name = "EnemyCamps"
+	add_child(camps)
 	allies = SquadManager.new()
 	allies.name = "Allies"
 	allies.roster = SquadManager.ALLY_CELLS
@@ -74,8 +80,8 @@ func _ready():
 	mini_map.world = self
 	$UI/PlayHud.add_child(mini_map)  # last child: on top of the joystick area
 	SafeArea.apply($UI)  # notch / rounded corners / home bar (before pause & game-over screens are added)
-	if GameManager.low_spec:
-		_apply_low_spec()
+	combat.gun = int(GameManager.settings["gun"])
+	apply_quality()
 	_wire_systems()
 	var data: Dictionary = SaveManager.load_game() if load_from_save else {}
 	if data.is_empty():
@@ -105,13 +111,16 @@ func _ready():
 	$UI/PlayHud/LampButton.toggled.connect(play.set_lamp)
 	loot_button.pressed.connect(_on_loot)
 	exit_button.pressed.connect(exit_play)
-	$UI/PlayHud/FireButton.pressed.connect(func(): _status_if(combat.fire()))
+	$UI/PlayHud/FireButton.button_down.connect(func():
+		combat.trigger_held = true
+		_status_if(combat.fire()))
+	$UI/PlayHud/FireButton.button_up.connect(func(): combat.trigger_held = false)
 	weapon_button.pressed.connect(combat.cycle_weapon)
 	$UI/RolesButton.pressed.connect(_show_roles)
 	$UI/PlayHud/RolesHudButton.pressed.connect(_show_roles)
 	$UI/PlayHud/AimButton.toggled.connect(func(on: bool):
-		if on and combat.current_weapon() != Constants.WeaponType.SKS:
-			combat.weapon_index = combat.WEAPON_ORDER.find(Constants.WeaponType.SKS)  # the scope is on the rifle
+		if on and not combat.is_gun(combat.current_weapon()):
+			combat.weapon_index = 1  # sights are on the rifle
 		play.scoped = on)
 	$UI/PlayHud/PunjiButton.pressed.connect(func(): _place_trap(Constants.TrapType.PUNJI))
 	$UI/PlayHud/TripwireButton.pressed.connect(func(): _place_trap(Constants.TrapType.TRIPWIRE))
@@ -120,6 +129,15 @@ func _ready():
 	EventBus.forager_hit.connect(func(c): show_status("%s bị bắn khi về hầm" % c.stats.display_name))
 	EventBus.air_openings_short.connect(func(have: int, needed: int):
 		show_status("Hầm thiếu lỗ thông hơi (%d/%d cửa) — mỗi 10 ô hầm cần 1 cửa, không khí đang giảm" % [have, needed], 6.0))
+	EventBus.sweep_started.connect(func(side: String):
+		show_status("Địch mở trận càn từ phía %s! Lùng sục khắp nơi — xuống hầm hoặc nấp kỹ" % {"west": "tây", "north": "bắc", "south": "nam"}[side], 6.0))
+	EventBus.camp_progress.connect(func(i: int, f: float):
+		show_status("Đang chiếm %s… %d%%" % [EnemyCamps.CAMPS[i]["name"], int(f * 100)], 1.0))
+	EventBus.camp_captured.connect(func(i: int):
+		show_status("Đã chiếm %s! Vùng phía %s thuộc về ta · +20 đạn, +15 lương thực, +1 lựu đạn" % [EnemyCamps.CAMPS[i]["name"], {"west": "tây", "north": "bắc", "south": "nam"}[EnemyCamps.CAMPS[i]["side"]]], 6.0))
+	EventBus.sweep_ended.connect(func(): show_status("Trận càn đã qua"))
+	EventBus.hunt_started.connect(func(_t, reason: String):
+		show_status({"kill": "Địch phái một toán đi lùng chỗ vừa có lính chết", "exposure": "Độ lộ cao — một toán địch đi lùng quanh khu hầm", "sniffed": "Chó đánh hơi được — địch kéo tới lục soát cửa hầm"}[reason], 5.0))
 	EventBus.ambush_started.connect(func(): show_status("Phục kích! 5 giây trước khi địch bắn trả"))
 	EventBus.enemy_killed.connect(func(_e): show_status("Hạ một lính địch"))
 	EventBus.trap_triggered.connect(func(_t, _e): show_status("Bẫy đã sập"))
@@ -136,12 +154,26 @@ func _ready():
 	pause_menu = PauseMenu.new()
 	$UI.add_child(pause_menu)
 	pause_menu.save_and_quit_pressed.connect(_save_and_quit)
+	settings_menu = SettingsMenu.new()
+	settings_menu.world = self
+	$UI.add_child(settings_menu)
+	pause_menu.settings_pressed.connect(settings_menu.open)
 	$UI/PauseButton.pressed.connect(pause_menu.open)
 	EventBus.day_changed.connect(func(_d): save_game.call_deferred())  # auto-save each morning, after the day's updates
 	forage_button.disabled = not cycle.is_night
 	GameManager.resources_changed.connect(_update_resource_label)
 	_update_resource_label()
 	set_view_layer(1)  # start looking at the squad's chamber
+
+# Cài đặt → cấu hình: shadows and render scale apply at once; grass / textures on the next load
+func apply_quality():
+	var q := GameManager.quality()
+	if q == "low":
+		_apply_low_spec()
+		return
+	$Sun.shadow_enabled = true
+	$Moon.shadow_enabled = true
+	get_viewport().scaling_3d_scale = GameManager.RENDER_SCALE[q]
 
 func _apply_low_spec():
 	$Sun.shadow_enabled = false
@@ -175,6 +207,10 @@ func _wire_systems():
 	loot.cover = $SurfaceScenery.cover
 	spawner.survival = survival
 	spawner.squad = squad
+	spawner.camps = camps
+	camps.spawner = spawner
+	camps.squad = squad
+	camps.survival = survival
 	spawner.allies = allies
 	spawner.play = play
 	spawner.combat = combat
@@ -190,6 +226,9 @@ func _start_new_game():
 	world_grid.generate(randi())
 	renderer.render_full_grid()   # must run before any dig: the renderer redraws on cell_dug
 	squad.spawn_squad(world_grid, _carve_starting_base())
+	for c in squad.characters:  # Cài đặt → nhân vật: played from the start
+		if c.stats.id == GameManager.settings["character"]:
+			play_lock = c
 	allies.spawn_squad(world_grid, _carve_ally_bases(false))
 	GameManager.reset()  # after carving: the pre-dug base must not yield clay
 	survival.reset()
@@ -228,6 +267,7 @@ func get_save_data() -> Dictionary:
 		"resources": GameManager.resources.duplicate(),
 		"play_lock": squad.characters.find(play_lock) if play_lock else -1,
 		"roles": squad.characters.map(func(m): return squad_ai.role_for(m)),
+		"camps": camps.captured.duplicate(),
 		"allies": allies.characters.map(func(a): return { "hp": a.stats.hp, "alive": a.is_alive, "cause": a.last_damage_cause, "cell": _vec_to_array(_safe_cell(a)) }),
 		"characters": characters,
 		"fallen": _fallen.duplicate(),
@@ -281,6 +321,7 @@ func _restore(data: Dictionary):
 	for e in data["detected_entrances"]:
 		spawner.detected_entrances.append(_array_to_vec(e))
 	combat.weapon_index = int(data["weapon"])
+	camps.restore(data.get("camps", []))
 	var saved_roles: Array = data.get("roles", [])
 	for i in mini(saved_roles.size(), squad.characters.size()):
 		squad_ai.roles[squad.characters[i]] = str(saved_roles[i])
@@ -615,10 +656,14 @@ func _process(_delta: float):
 	noise_bar.value = play.noise_level
 	var weapon_name := combat.weapon_label()
 	weapon_button.tooltip_text = weapon_name
-	if play.scoped and combat.current_weapon() != Constants.WeaponType.SKS:
+	var held: Dictionary = Constants.WEAPON_DATA[combat.current_weapon()]
+	if play.scoped and not combat.is_gun(combat.current_weapon()):
 		play.scoped = false  # switched to the spear / a grenade
+	play.scope_fov = held.get("zoom_fov", 22.0)
+	play.scope_lens = held.get("scope", true)
+	play.character.body_mesh.set_gun(combat.gun)
 	$UI/PlayHud/AimButton.set_pressed_no_signal(play.scoped)
-	$UI/PlayHud/Crosshair.visible = play.scope_amount() < 0.5
+	$UI/PlayHud/Crosshair.visible = play.scope_amount() < 0.5 or not play.scope_lens
 	weapon_button.icon = load(ICON_DIR + WEAPON_ICONS[combat.current_weapon()] + ".svg")
 	weapon_button.text = weapon_name.get_slice("(", 1).trim_suffix(")") if "(" in weapon_name else ""  # ammo count
 	var dig_pct := int(play.character.play_dig_fraction() * 100) if play.character.body_mesh.action == "dig" else -1

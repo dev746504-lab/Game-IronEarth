@@ -265,6 +265,8 @@ func _move(c: GameCharacter, st: Dictionary, goal: Vector3, crouch: bool, delta:
 		if st["side"] > 0.0:  # sidestepping around cover
 			st["side"] -= delta
 			dir = (dir + Basis(Vector3.UP, PI / 2) * dir * 1.5).normalized()
+		if not st["home"] or to.length() > 2.5:  # heading home the hole is the goal; otherwise walk round it
+			dir = _around_holes(c, dir)
 	var speed := CROUCH_SPEED if crouch else SURFACE_SPEED
 	var flat := Vector2(c.velocity.x, c.velocity.z).move_toward(Vector2(dir.x, dir.z) * speed, GameCharacter.ACCEL * delta)
 	c.velocity.x = flat.x
@@ -278,6 +280,16 @@ func _move(c: GameCharacter, st: Dictionary, goal: Vector3, crouch: bool, delta:
 		st["side"] = 1.2
 	if dir != Vector3.ZERO:
 		c.rotation.y = lerp_angle(c.rotation.y, atan2(dir.x, dir.z), 1.0 - exp(-GameCharacter.TURN_RATE * delta))
+
+# Entrance holes on the way: turn along the rim (the side nearer the goal direction) until clear
+func _around_holes(c: GameCharacter, dir: Vector3) -> Vector3:
+	var g: WorldGrid = world.world_grid
+	for k in [0.0, 0.6, -0.6, 1.2, -1.2, PI / 2, -PI / 2]:
+		var d := Basis(Vector3.UP, k) * dir
+		var ahead := g.world_to_cell(c.global_position + d * 1.2 - Vector3(0, 0.1, 0))
+		if not g.is_walkable(Vector3i(ahead.x, 0, ahead.z)):
+			return d
+	return dir
 
 # An enemy has this mate in its sights
 func _hunted(c: GameCharacter) -> bool:

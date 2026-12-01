@@ -9,8 +9,6 @@ const SMALL := Rect2(16, 80, 150, 150)    # map square (PlayHud space), under th
 const SMALL_RANGE: float = 60.0           # metres across the small map
 const WORLD := Rect2(-30, -30, 140, 124)  # x, z shown on the big map
 const PADDY := Rect2(68, 0, 36, 64)
-# Patrols walk in from the tree line west / north / south (EnemySpawner.edge_point): their camps sit out there
-const STRONGHOLDS: Array[Vector2] = [Vector2(-24, 32), Vector2(32, -24), Vector2(32, 88)]
 const C_BG := Color(0.17, 0.2, 0.12, 0.82)
 const C_CLEARING := Color(0.24, 0.27, 0.16, 0.9)
 const C_PADDY := Color(0.2, 0.32, 0.3, 0.9)
@@ -98,8 +96,13 @@ func _draw_big():
 	var to_map := func(x: float, z: float) -> Vector2: return origin + (Vector2(x, z) - WORLD.position) * k
 	draw_rect(area, C_BG)
 	_draw_ground(to_map, k, area)
-	for s in STRONGHOLDS:
-		_stronghold(to_map.call(s.x, s.y), 11.0)
+	for i in EnemyCamps.CAMPS.size():  # taken ones: their ground is ours
+		var at: Vector2 = to_map.call(EnemyCamps.CAMPS[i]["pos"].x, EnemyCamps.CAMPS[i]["pos"].z)
+		if world.camps.captured[i]:
+			draw_circle(at, EnemyCamps.ZONE_RADIUS * k, Color(C_ALLY, 0.18))
+			_our_camp(at, 11.0)
+		else:
+			_stronghold(at, 11.0)
 	# Whose tunnels are whose
 	var cs := Constants.CELL_SIZE
 	var main_at: Vector2 = to_map.call(Constants.GRID_WIDTH / 2 * cs, Constants.GRID_LENGTH / 2 * cs)
@@ -110,7 +113,7 @@ func _draw_big():
 	_draw_people(to_map, area, 5.5)
 	draw_rect(area, Color(1, 1, 1, 0.6), false, 2.0)
 	_draw_text("Bắc ↑", origin + Vector2(map_size.x - 54, 20), 16, Color.WHITE)
-	_legend([["Quân ta / tổ bạn", C_ALLY, "dot"], ["Bạn", C_ME, "arrow"], ["Lính địch", C_ENEMY, "dot"], ["Cứ điểm địch", C_ENEMY, "camp"],
+	_legend([["Quân ta / tổ bạn", C_ALLY, "dot"], ["Bạn", C_ME, "arrow"], ["Lính địch", C_ENEMY, "dot"], ["Cứ điểm địch", C_ENEMY, "camp"], ["Đã chiếm", C_ALLY, "ours"],
 		["Hầm", C_TUNNEL, "square"], ["Cửa hầm", C_ENTRANCE, "ring"], ["Ruộng lúa", C_PADDY, "square"]],
 		Vector2(origin.x, area.end.y + 12), 17)
 	_draw_text("Chạm để đóng bản đồ", Vector2(origin.x, area.end.y + 54), 14, Color(1, 1, 1, 0.6))
@@ -159,6 +162,11 @@ func _arrow(p: Vector2, dir: Vector2, length: float):
 	pts.append(pts[0])
 	draw_polyline(pts, Color.BLACK, 1.5)
 
+func _our_camp(p: Vector2, r: float):
+	draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2), Color(0.05, 0.3, 0.08, 0.9))
+	draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2), C_ALLY, false, 2.0)
+	draw_circle(p, r * 0.35, Color(1.0, 0.85, 0.1))
+
 func _stronghold(p: Vector2, r: float):
 	draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2), Color(0.35, 0.05, 0.05, 0.9))
 	draw_rect(Rect2(p - Vector2(r, r), Vector2(r, r) * 2), C_ENEMY, false, 2.0)
@@ -183,6 +191,7 @@ func _legend(items: Array, at: Vector2, font_size: int):
 			"dot": _dot(centre, s * 0.8, c)
 			"arrow": _arrow(centre, Vector2.UP, s * 1.2)
 			"camp": _stronghold(centre, s)
+			"ours": _our_camp(centre, s)
 			"square": draw_rect(Rect2(centre - Vector2(s, s), Vector2(s, s) * 2), c)
 			"ring": draw_arc(centre, s * 0.9, 0, TAU, 16, c, 2.0)
 		x += s * 2 + 5

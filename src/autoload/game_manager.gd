@@ -24,6 +24,16 @@ var mesh_cache: Dictionary = {}  # Humanoid meshes by look + colour (built once 
 # with the DIADAO_LOW_SPEC=1 environment variable. Turns off shadows, glow, the HDR sky and foliage,
 # and renders 3D at half resolution — ugly, but playable where full quality can't render at all.
 var low_spec: bool = false
+var detected_low_spec: bool = false  # what the hardware check said (the "Tự động" quality)
+
+# Player settings (Cài đặt), kept in settings_path:
+#   quality   — "auto" / "low" / "medium" / "high": low = the low-spec path; medium = 0.8 render scale,
+#               shadows, no short-grass carpet; high = everything at full resolution
+#   character — squad id to play when nobody is committed yet ("" = choose at "Vào vai")
+#   gun       — the rifle carried (Constants.WeaponType value)
+var settings: Dictionary = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS }
+var settings_path: String = "user://settings.cfg"
+const RENDER_SCALE := { "low": 0.35, "medium": 0.8, "high": 1.0 }
 
 # Memorial wall: fallen fighters across all playthroughs (GDD). Only games started from the main menu
 # record (so tests and scenes run on their own don't write to the player's memorial).
@@ -31,12 +41,40 @@ var record_memorial: bool = false
 var memorial_path: String = "user://memorial.json"
 
 func _ready():
-	low_spec = RenderingServer.get_video_adapter_name().contains("Software") \
+	detected_low_spec = RenderingServer.get_video_adapter_name().contains("Software") \
 		or OS.get_environment("DIADAO_LOW_SPEC") == "1"
+	load_settings()
 	if low_spec:
 		print("Low-spec mode on (%s)" % RenderingServer.get_video_adapter_name())
 	reset()
 	EventBus.cell_dug.connect(_on_cell_dug)
+
+# Resolved quality: "auto" → low on a software renderer, otherwise high
+func quality() -> String:
+	var q: String = settings["quality"]
+	if q == "auto":
+		return "low" if detected_low_spec else "high"
+	return q
+
+func load_settings():
+	var cfg := ConfigFile.new()
+	if cfg.load(settings_path) == OK:
+		for key in settings:
+			settings[key] = cfg.get_value("settings", key, settings[key])
+	low_spec = quality() == "low"
+
+# Tests: default settings in their own file, never the player's
+func use_test_settings():
+	settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS }
+	settings_path = "user://test_settings.cfg"
+	low_spec = quality() == "low"
+
+func save_settings():
+	var cfg := ConfigFile.new()
+	for key in settings:
+		cfg.set_value("settings", key, settings[key])
+	cfg.save(settings_path)
+	low_spec = quality() == "low"
 
 func reset():
 	resources = STARTING_RESOURCES.duplicate()

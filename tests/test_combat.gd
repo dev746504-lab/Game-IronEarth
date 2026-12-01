@@ -18,6 +18,9 @@ func _frames(n: int):
 	for i in n:
 		await get_tree().physics_frame
 
+func _patrols() -> int:
+	return spawner.enemies.filter(func(e): return e.post_camp < 0).size()
+
 func _clear_enemies():
 	for e in spawner.enemies.duplicate():
 		e.queue_free()
@@ -40,11 +43,13 @@ func _spawn_static(type: int, pos: Vector3, hp: float = 1000.0) -> Enemy:
 	return e
 
 func _ready():
+	GameManager.use_test_settings()
 	world = load("res://scenes/game/game_world.tscn").instantiate()
 	add_child(world)
 	play = world.play
 	combat = world.combat
 	spawner = world.spawner
+	spawner.operations = false  # sweeps / hunts tested on their own (13.)
 	survival = world.survival
 	var g: WorldGrid = world.world_grid
 	world.cycle.is_paused = true
@@ -58,7 +63,7 @@ func _ready():
 	_check(Constants.EnemyType.FLAMETHROWER in EnemySpawner.phase_for_day(9)["types"], "day 9: flamethrowers")
 	spawner.spawn_for_day(1)
 	await _frames(1)
-	_check(spawner.enemies.size() >= 2 and spawner.enemies.size() <= 3, "day 1 spawns 2–3 (got %d)" % spawner.enemies.size())
+	_check(_patrols() >= 4 and _patrols() <= 6, "day 1 spawns 4–6 patrols (got %d)" % _patrols())
 	await _clear_enemies()
 
 	# Player on the surface, camera level and facing −Z (squad mates stay out of it until test 12)
@@ -77,6 +82,7 @@ func _ready():
 	var ammo: float = survival.stats[Constants.Stat.AMMO]
 	var exposure: float = survival.stats[Constants.Stat.EXPOSURE]
 	combat.weapon_index = 1  # SKS
+	combat._shot_cooldown = 0.0
 	combat.fire()
 	var expected := 40.0 * (0.8 + 0.1 * c.stats.combat_skill) * 2.0
 	_check(is_equal_approx(1000.0 - target.hp, expected), "SKS ambush hit for %.0f (got %.0f)" % [expected, 1000.0 - target.hp])
@@ -114,12 +120,48 @@ func _ready():
 	await _clear_enemies()
 	c.stats.hp = c.stats.max_hp
 
+	# 2c. Guns: shots have an interval; the AK fires while held (one exposure per burst); the Mosin one-shots
+	var dummy := _spawn_static(Constants.EnemyType.INFANTRY, _crosshair_point(12.0), 5000.0)
+	await _frames(3)
+	combat.ambush_remaining = 0.0
+	combat._shot_cooldown = 0.0
+	var ammo0: float = survival.stats[Constants.Stat.AMMO]
+	combat._shot_cooldown = 0.0
+	combat.fire()
+	combat.fire()  # same instant: still cycling
+	_check(survival.stats[Constants.Stat.AMMO] == ammo0 - 1.0, "one shot per interval")
+	combat.gun = Constants.WeaponType.AK
+	combat.weapon_index = 1
+	combat._shot_cooldown = 0.0
+	combat._last_loud = -100.0
+	survival.stats[Constants.Stat.AMMO] = 30.0
+	var exp0: float = survival.stats[Constants.Stat.EXPOSURE]
+	combat.trigger_held = true
+	await _frames(60)  # 1 s at ~9 rounds a second
+	combat.trigger_held = false
+	var used: float = 30.0 - survival.stats[Constants.Stat.AMMO]
+	_check(used >= 6.0 and dummy.hp < 5000.0, "AK fires while the trigger is held (%d rounds)" % used)
+	_check(survival.stats[Constants.Stat.EXPOSURE] <= exp0 + CombatManager.SHOT_EXPOSURE + 0.01, "a burst counts once for exposure")
+	combat.gun = Constants.WeaponType.MOSIN
+	combat._shot_cooldown = 0.0
+	combat.ambush_remaining = 0.0
+	var hp_before_mosin := dummy.hp
+	combat._shot_cooldown = 0.0
+	combat.fire()
+	_check(hp_before_mosin - dummy.hp >= 100.0 * (0.8 + 0.1 * c.stats.combat_skill) - 0.01, "Mosin: %.0f damage (one-shots infantry)" % (hp_before_mosin - dummy.hp))
+	combat.gun = Constants.WeaponType.SKS
+	combat._shot_cooldown = 0.0
+	combat.ambush_remaining = 0.0
+	survival.stats[Constants.Stat.AMMO] = 30.0
+	await _clear_enemies()
+
 	# 3. Kill: enemy_killed + morale +15
 	var morale: float = survival.stats[Constants.Stat.MORALE]
 	var killed := []
 	EventBus.enemy_killed.connect(func(e): killed.append(e))
 	_spawn_static(Constants.EnemyType.INFANTRY, _crosshair_point(10.0), 30.0)
 	await _frames(3)
+	combat._shot_cooldown = 0.0
 	combat.fire()
 	await _frames(2)
 	_check(killed.size() == 1 and spawner.enemies.is_empty(), "enemy killed and removed")
@@ -131,6 +173,7 @@ func _ready():
 	var stabbed := _spawn_static(Constants.EnemyType.INFANTRY, P + Vector3(0, 0, -1.5))
 	await _frames(3)
 	exposure = survival.stats[Constants.Stat.EXPOSURE]
+	combat._shot_cooldown = 0.0
 	combat.fire()
 	_check(is_equal_approx(1000.0 - stabbed.hp, 15.0 * (0.8 + 0.1 * c.stats.combat_skill) * 2.0), "spear silent kill damage")
 	_check(survival.stats[Constants.Stat.EXPOSURE] == exposure, "spear makes no exposure")
@@ -149,6 +192,7 @@ func _ready():
 	_check(not hit.is_empty(), "grenade aim hits the ground")
 	var blasted := _spawn_static(Constants.EnemyType.FLAMETHROWER, hit.get("position", P) + Vector3(1, 0, 0))
 	var grenades: int = GameManager.resources["grenade"]
+	combat._shot_cooldown = 0.0
 	combat.fire()
 	_check(GameManager.resources["grenade"] == grenades - 1, "grenade used")
 	await get_tree().create_timer(1.3).timeout
@@ -226,11 +270,15 @@ func _ready():
 	c.global_position = ent + Vector3(30.0, 0.1, 0.0)  # the player is far off
 	var guard: GameCharacter = world.squad.characters[0]
 	var worker: GameCharacter = world.squad.characters[1]
+	guard.stats.hp = guard.stats.max_hp  # earlier fights may have wounded him (a wounded guard stays below)
+	if guard.current_task != "idle" and guard.current_task != SquadAI.TASK:
+		guard.current_task = "idle"
+		guard.path.clear()
 	for i in 80:
 		await _frames(10)
 		if guard.global_position.y > -0.3 and world.squad_ai._arrived(guard, world.squad_ai._st.get(guard, {}).get("goal", Vector3.INF)):
 			break
-	_check(guard.global_position.y > -0.3, "the guard went up on their own")
+	_check(guard.global_position.y > -0.3, "the guard went up on their own (hp %.0f alive %s task %s st %s pos %s cell %s)" % [guard.stats.hp, guard.is_alive, guard.current_task, world.squad_ai._st.get(guard, {}), guard.global_position, guard.cell])
 	_check(Vector2(guard.global_position.x - ent.x, guard.global_position.z - ent.z).length() < SquadAI.GUARD_POST_RADIUS + 2.0, "…and holds near the entrance, not by the player")
 	_check(worker.global_position.y < -0.5, "the worker stays below")
 	if guard.global_position.y > -0.3:
@@ -296,6 +344,72 @@ func _ready():
 
 	# 12. The fallen player frees the choice
 	_check(world.play_lock == null, "the played character fell: next Vào vai chooses again")
+
+	# 13. Operations: a sweep line crosses and leaves; a hunt goes to the spot and searches; sweep days
+	await _clear_enemies()
+	_check(EnemySpawner.is_sweep_day(2) and EnemySpawner.is_sweep_day(5) and not EnemySpawner.is_sweep_day(3), "sweeps on days 2, 5, …")
+	var n := spawner.start_sweep(2, "west")
+	await _frames(1)
+	var line := spawner.enemies.filter(func(e): return e.leave_after)
+	_check(n >= 8 and line.size() == n and spawner.sweep_active, "sweep line of %d" % n)
+	var e0: Enemy = line[0]
+	_check(e0.searching and e0.route.size() >= 9 and e0.route[-1].x > EnemySpawner.AREA_MAX.x and e0.global_position.x < 0.0, "west → east across the whole area, then off the map")
+	e0.global_position = e0.route[-1] + Vector3(0, 0.1, 0)
+	e0.route = [e0.route[-1]] as Array[Vector3]
+	e0.state = Enemy.State.PATROL
+	await _frames(5)
+	_check(not is_instance_valid(e0) or e0.is_queued_for_deletion(), "a sweeper at the far side leaves")
+	await _clear_enemies()
+	await _frames(2)
+	_check(not spawner.sweep_active, "sweep over when the line is gone")
+	spawner._hunt_cooldown = 0.0
+	var spot := Vector3(30, 0, 30)
+	var h := spawner.start_hunt(spot, "kill")
+	await _frames(1)
+	_check(h >= 3 and spawner.enemies.all(func(e): return e.searching and e.route[0].is_equal_approx(spot)), "hunt squad of %d heads for the spot" % h)
+	_check(spawner.start_hunt(spot, "kill") == 0, "hunts have a cooldown")
+	spawner._hunt_cooldown = 0.0
+	for i in 30:
+		spawner.spawn(Constants.EnemyType.INFANTRY, Vector3(-6, 0.1, 10))
+	_check(spawner.start_sweep(2) == 0 or spawner.room_left() >= 0, "never more than %d enemies" % EnemySpawner.MAX_ENEMIES)
+	await _clear_enemies()
+
+	# 14. Strongholds: garrisoned; taken by clearing them and holding the flag; that side is ours after
+	var camps: EnemyCamps = world.camps
+	await _clear_enemies()
+	camps.reinforce(1)
+	await _frames(1)
+	_check(spawner.enemies.filter(func(e): return e.post_camp == 0).size() == EnemyCamps.garrison_size(1), "west stronghold garrisoned")
+	var p2: GameCharacter = play.character if play.is_active() else world.squad.get_alive_characters()[0]
+	if not play.is_active():
+		world.enter_play(p2)
+	p2 = play.character
+	var flag_at: Vector3 = EnemyCamps.CAMPS[0]["pos"]
+	p2.global_position = flag_at + Vector3(2.0, 0.2, 2.0)
+	await _frames(120)
+	_check(not camps.captured[0], "can't take it while the garrison holds")
+	for e in spawner.enemies.duplicate():
+		e.queue_free()
+	await _frames(2)
+	var ammo_c: float = survival.stats[Constants.Stat.AMMO]
+	p2.global_position = flag_at + Vector3(2.0, 0.2, 2.0)
+	p2.stats.hp = p2.stats.max_hp
+	for i in 80:
+		await _frames(10)
+		if camps.captured[0]: break
+	_check(camps.captured[0], "west stronghold taken after holding the flag")
+	_check(survival.stats[Constants.Stat.AMMO] >= minf(ammo_c + 20.0, 100.0) - 0.01 or survival.stats[Constants.Stat.AMMO] == 100.0, "its stores: +20 ammo")
+	_check(not "west" in camps.open_sides(), "the west is ours")
+	var from_west := false
+	for i in 40:
+		if spawner.edge_point().x < 0.0: from_west = true
+	_check(not from_west, "no more patrols from the west")
+	_check(world.get_save_data()["camps"] == [true, false, false], "taken strongholds are saved")
+	var won := [false]
+	EventBus.game_over.connect(func(w): won[0] = w)
+	camps.capture(1)
+	camps.capture(2)
+	_check(camps.all_captured() and won[0], "all three taken: the area is liberated (win)")
 
 	print("combat tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)

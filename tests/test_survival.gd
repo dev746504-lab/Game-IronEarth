@@ -9,6 +9,7 @@ func _check(ok: bool, msg: String):
 		printerr("FAIL: ", msg)
 
 func _ready():
+	GameManager.use_test_settings()
 	var world = load("res://scenes/game/game_world.tscn").instantiate()
 	add_child(world)
 	var cycle: DayNightCycle = world.cycle

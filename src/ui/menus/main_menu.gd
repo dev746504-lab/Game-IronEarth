@@ -1,6 +1,8 @@
 class_name MainMenu
 extends Control
 
+var settings_menu: SettingsMenu
+
 # Title screen: Chơi mới / Tiếp tục (enabled by Main when a save exists) / Tưởng niệm.
 
 signal new_game_pressed
@@ -38,7 +40,10 @@ func _ready():
 	continue_button.disabled = true
 	box.add_child(continue_button)
 	box.add_child(_button("Tưởng niệm", show_memorial))
+	settings_menu = SettingsMenu.new()
+	box.add_child(_button("Cài đặt", func(): settings_menu.open()))
 	_build_memorial_panel()
+	add_child(settings_menu)  # last: drawn over the menu
 
 func show_memorial():
 	var wall := GameManager.load_memorial()

@@ -48,6 +48,8 @@ const SCOPE_BLEND_SPEED: float = 6.0   # per second (~0.2 s in, smoothstepped)
 const SCOPE_EYE_HEIGHT: float = 1.55
 const SCOPE_CROUCH_EYE_HEIGHT: float = 1.0
 var scoped: bool = false
+var scope_fov: float = SCOPE_FOV   # per weapon (set by GameWorld)
+var scope_lens: bool = true       # false: iron sights, zoom without the black lens ring
 var _scope_blend: float = 0.0
 var _base_fov: float = 70.0
 var _crawl_blend: float = 0.0
@@ -202,7 +204,7 @@ func _follow(delta: float):
 		global_position.y = lerpf(global_position.y, character.global_position.y + eye, ks)
 		spring_arm.spring_length = lerpf(spring_arm.spring_length, 0.0, ks)
 		camera.h_offset = lerpf(camera.h_offset, 0.0, ks)
-	camera.fov = lerpf(_base_fov, SCOPE_FOV, ks)
+	camera.fov = lerpf(_base_fov, scope_fov, ks)
 	# Tight tunnel pulls the camera in: hide the body so it becomes first-person instead of a wall of capsule
 	character.body_mesh.visible = spring_arm.get_hit_length() > 0.9 and ks < 0.5
 	if renderer:

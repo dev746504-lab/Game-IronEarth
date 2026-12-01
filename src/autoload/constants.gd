@@ -54,13 +54,18 @@ const AMBUSH_WINDOW_SECONDS: float = 5.0
 const AMBUSH_DAMAGE_MULTIPLIER: float = 2.0
 
 # Weapons
-enum WeaponType { SPEAR, SKS, GRENADE }
+enum WeaponType { SPEAR, SKS, GRENADE, AK, MOSIN }  # append only: saves store these values
 
 # range / aoe in metres (3D)
+const GUNS: Array[int] = [WeaponType.SKS, WeaponType.AK, WeaponType.MOSIN]  # the rifle carried (Cài đặt)
 const WEAPON_DATA: Dictionary = {
-	WeaponType.SPEAR:   { "damage": 15, "range": 2.2, "ammo_cost": 0, "noise": 0, "name": "Giáo tre" },
-	WeaponType.SKS:     { "damage": 40, "range": 45.0, "ammo_cost": 1, "noise": 60, "name": "SKS" },
-	WeaponType.GRENADE: { "damage": 80, "range": 16.0, "ammo_cost": 1, "noise": 90, "name": "Lựu đạn", "aoe": 4.0 },
+	# interval = seconds between shots; spread = radians of random aim error (×0.35 when aiming);
+	# zoom_fov / scope = what the "Ngắm" button gives (scope = the black-ringed lens overlay)
+	WeaponType.SPEAR:   { "damage": 15, "range": 2.2, "ammo_cost": 0, "noise": 0, "name": "Giáo tre", "interval": 0.6 },
+	WeaponType.SKS:     { "damage": 40, "range": 45.0, "ammo_cost": 1, "noise": 60, "name": "SKS", "interval": 0.35, "spread": 0.012, "zoom_fov": 22.0, "scope": true },
+	WeaponType.GRENADE: { "damage": 80, "range": 16.0, "ammo_cost": 1, "noise": 90, "name": "Lựu đạn", "aoe": 4.0, "interval": 1.2 },
+	WeaponType.AK:      { "damage": 30, "range": 40.0, "ammo_cost": 1, "noise": 70, "name": "AK-47", "interval": 0.11, "spread": 0.035, "auto": true, "zoom_fov": 45.0, "scope": false },
+	WeaponType.MOSIN:   { "damage": 100, "range": 90.0, "ammo_cost": 1, "noise": 75, "name": "Mosin bắn tỉa", "interval": 1.5, "spread": 0.0, "zoom_fov": 9.0, "scope": true },
 }
 
 # Enemies

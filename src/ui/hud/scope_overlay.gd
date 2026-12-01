@@ -11,7 +11,7 @@ func _ready():
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _process(_delta: float):
-	var k := play.scope_amount() if play and play.is_active() else 0.0
+	var k := play.scope_amount() if play and play.is_active() and play.scope_lens else 0.0
 	visible = k > 0.01
 	modulate.a = k
 	if visible:

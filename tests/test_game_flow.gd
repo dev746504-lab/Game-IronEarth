@@ -17,6 +17,7 @@ func _frames(n: int):
 		await get_tree().process_frame
 
 func _ready():
+	GameManager.use_test_settings()
 	process_mode = Node.PROCESS_MODE_ALWAYS  # keep running while the game is paused on the end screen
 	GameManager.memorial_path = TEST_MEMORIAL
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_MEMORIAL))
@@ -110,5 +111,28 @@ func _ready():
 	SaveManager.delete_save()
 	SaveManager.enabled = false
 	GameManager.record_memorial = false
+	# Settings: saved and loaded; quality drives low-spec; the chosen character is committed in a new game
+	GameManager.settings["quality"] = "low"
+	GameManager.settings["character"] = "chi_tu"
+	GameManager.settings["gun"] = Constants.WeaponType.MOSIN
+	GameManager.save_settings()
+	_check(GameManager.low_spec, "low quality = low-spec path")
+	GameManager.settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS }
+	GameManager.load_settings()
+	_check(GameManager.settings["character"] == "chi_tu" and int(GameManager.settings["gun"]) == Constants.WeaponType.MOSIN, "settings saved and loaded")
+	GameManager.settings["quality"] = "high"
+	var w2 = load("res://scenes/game/game_world.tscn").instantiate()
+	add_child(w2)
+	await get_tree().process_frame
+	_check(w2.play_lock != null and w2.play_lock.stats.id == "chi_tu", "the character from settings plays from the start")
+	_check(w2.combat.gun == Constants.WeaponType.MOSIN and w2.combat.current_weapon() == Constants.WeaponType.MOSIN, "carries the gun from settings")
+	w2.settings_menu.open()
+	_check(w2.settings_menu.visible and w2.settings_menu.find_children("*", "Button", true, false).size() >= 12, "settings menu opens in game")
+	w2.settings_menu._change("gun", Constants.WeaponType.AK)
+	_check(w2.combat.gun == Constants.WeaponType.AK, "gun changed in game")
+	w2.settings_menu.close()
+	w2.queue_free()
+	GameManager.use_test_settings()
+
 	print("game flow tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)

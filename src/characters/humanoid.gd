@@ -56,6 +56,7 @@ var _audio: AudioStreamPlayer3D
 var _hat: Node3D
 var _slung: Node3D
 var _held: Node3D
+var _gun: int = Constants.WeaponType.SKS
 var _hoe: Node3D
 var _hand_r: int = -1
 var _hand_l: int = -1
@@ -68,6 +69,9 @@ func set_look(look: String, _accent: Color, model_id: String = ""):
 		model_id = "hai_lua" if look == "guerrilla" else ["soldier_a", "soldier_b"].pick_random()
 	_model = load(MODEL_DIR + model_id + ".glb").instantiate()
 	add_child(_model)
+	if look == "soldier":  # garrisons sit out at the tree line: don't draw soldiers too far off to matter
+		for m in _model.find_children("*", "MeshInstance3D", true, false):
+			m.visibility_range_end = 90.0
 	_skeleton = _model.get_node(SKELETON_PATH)
 	_hand_r = _skeleton.find_bone("mixamorig_RightHand")
 	_hand_l = _skeleton.find_bone("mixamorig_LeftHand")
@@ -317,7 +321,7 @@ func _material(color: Color, roughness: float = 0.8, metallic: float = 0.0) -> S
 	m.metallic = metallic
 	return m
 
-func _box(parent: Node3D, size: Vector3, at: Vector3, material: Material):
+func _box(parent: Node3D, size: Vector3, at: Vector3, material: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = size
@@ -325,9 +329,28 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, material: Material):
 	mi.material_override = material
 	mi.position = at
 	parent.add_child(mi)
+	return mi
 
 # SKS: butt at the origin, barrel along +Y, trigger guard towards +Z
+# The rifle in the hands and across the back follows the carried gun
+func set_gun(kind: int):
+	if kind == _gun or _held == null: return
+	_gun = kind
+	var parent := _held.get_parent()
+	_held.queue_free()
+	_held = _rifle()
+	parent.add_child(_held)
+	if _slung:
+		var at := _slung.transform
+		var holder := _slung.get_parent()
+		_slung.queue_free()
+		_slung = _rifle()
+		holder.add_child(_slung)
+		_slung.transform = at
+
 func _rifle() -> Node3D:
+	if _gun == Constants.WeaponType.AK: return _ak()
+	if _gun == Constants.WeaponType.MOSIN: return _mosin()
 	var root := Node3D.new()
 	var wood := _material(Color(0.33, 0.2, 0.1), 0.6)
 	var metal := _material(Color(0.13, 0.13, 0.14), 0.45, 0.6)
@@ -340,6 +363,39 @@ func _rifle() -> Node3D:
 	_box(root, Vector3(0.04, 0.22, 0.045), Vector3(0, 0.6 * length, 0), wood)          # handguard
 	_box(root, Vector3(0.018, 0.32, 0.018), Vector3(0, 0.86 * length, 0), metal)       # barrel
 	_box(root, Vector3(0.012, 0.22, 0.012), Vector3(0, 0.8 * length, 0.025), metal)    # folded bayonet
+	return root
+
+# AK-47: short, pistol grip, curved magazine, gas tube over the barrel
+func _ak() -> Node3D:
+	var root := Node3D.new()
+	var wood := _material(Color(0.42, 0.22, 0.1), 0.55)
+	var metal := _material(Color(0.1, 0.1, 0.11), 0.4, 0.7)
+	var length := _rifle_length
+	_box(root, Vector3(0.04, 0.22, 0.07), Vector3(0, 0.13 * length, 0.01), wood)       # stock
+	_box(root, Vector3(0.042, 0.2, 0.05), Vector3(0, 0.38 * length, 0), metal)          # receiver
+	_box(root, Vector3(0.025, 0.06, 0.035), Vector3(0, 0.33 * length, 0.05), wood)      # pistol grip
+	var mag1 := _box(root, Vector3(0.024, 0.08, 0.035), Vector3(0, 0.44 * length, 0.055), metal)
+	var mag2 := _box(root, Vector3(0.024, 0.08, 0.035), Vector3(0, 0.48 * length, 0.1), metal)
+	mag1.rotation.x = 0.25  # the curve of the 30-round magazine
+	mag2.rotation.x = 0.6
+	_box(root, Vector3(0.04, 0.16, 0.05), Vector3(0, 0.56 * length, 0), wood)           # handguard
+	_box(root, Vector3(0.016, 0.26, 0.016), Vector3(0, 0.74 * length, 0), metal)        # barrel
+	_box(root, Vector3(0.014, 0.18, 0.014), Vector3(0, 0.66 * length, -0.025), metal)   # gas tube
+	return root
+
+# Mosin-Nagant sniper: long full-wood stock, bent bolt handle, PU scope on top
+func _mosin() -> Node3D:
+	var root := Node3D.new()
+	var wood := _material(Color(0.3, 0.17, 0.08), 0.6)
+	var metal := _material(Color(0.12, 0.12, 0.13), 0.45, 0.6)
+	var length := _rifle_length
+	_box(root, Vector3(0.045, 0.26, 0.075), Vector3(0, 0.12 * length, 0), wood)         # butt
+	_box(root, Vector3(0.04, 0.5, 0.05), Vector3(0, 0.5 * length, 0), wood)             # long fore-stock
+	_box(root, Vector3(0.04, 0.12, 0.05), Vector3(0, 0.38 * length, -0.02), metal)      # receiver
+	_box(root, Vector3(0.06, 0.012, 0.012), Vector3(0.04, 0.38 * length, -0.03), metal)  # bolt handle
+	_box(root, Vector3(0.016, 0.3, 0.016), Vector3(0, 0.95 * length, 0), metal)         # barrel
+	_box(root, Vector3(0.03, 0.2, 0.03), Vector3(0, 0.42 * length, -0.07), metal)       # scope tube
+	_box(root, Vector3(0.012, 0.03, 0.04), Vector3(0, 0.42 * length, -0.045), metal)    # scope mount
 	return root
 
 func _non_la() -> Node3D:
