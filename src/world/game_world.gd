@@ -82,6 +82,9 @@ func _ready():
 	SafeArea.apply($UI)  # notch / rounded corners / home bar (before pause & game-over screens are added)
 	combat.gun = int(GameManager.settings["gun"])
 	apply_quality()
+	var zone_fog: float = Zones.current()["fog_density"]
+	if zone_fog > 0.0 and GameManager.quality() != "low":
+		$WorldEnvironment.environment.fog_density = zone_fog
 	_wire_systems()
 	var data: Dictionary = SaveManager.load_game() if load_from_save else {}
 	if data.is_empty():
@@ -92,6 +95,7 @@ func _ready():
 	$UI/SurvivalHud.setup(survival, cycle)
 	loot.respawn()
 	spawner.spawn_for_day(cycle.current_day)
+	show_status("Đặc khu %s · %s" % [Zones.current()["name"], Zones.current()["traits"]], 5.0)
 
 	$UI/LayerUp.pressed.connect(func(): set_view_layer(renderer.view_layer - 1))
 	$UI/LayerDown.pressed.connect(func(): set_view_layer(renderer.view_layer + 1))
@@ -135,6 +139,7 @@ func _ready():
 		show_status("Đang chiếm %s… %d%%" % [EnemyCamps.CAMPS[i]["name"], int(f * 100)], 1.0))
 	EventBus.camp_captured.connect(func(i: int):
 		show_status("Đã chiếm %s! Vùng phía %s thuộc về ta · +20 đạn, +15 lương thực, +1 lựu đạn" % [EnemyCamps.CAMPS[i]["name"], {"west": "tây", "north": "bắc", "south": "nam"}[EnemyCamps.CAMPS[i]["side"]]], 6.0))
+	EventBus.bombing_started.connect(func(): show_status("Máy bay! Bom rải xuống khu hầm — xuống tầng sâu!", 5.0))
 	EventBus.sweep_ended.connect(func(): show_status("Trận càn đã qua"))
 	EventBus.hunt_started.connect(func(_t, reason: String):
 		show_status({"kill": "Địch phái một toán đi lùng chỗ vừa có lính chết", "exposure": "Độ lộ cao — một toán địch đi lùng quanh khu hầm", "sniffed": "Chó đánh hơi được — địch kéo tới lục soát cửa hầm"}[reason], 5.0))
@@ -205,6 +210,7 @@ func _wire_systems():
 	spawner.world_grid = world_grid
 	spawner.cover = $SurfaceScenery.cover
 	loot.cover = $SurfaceScenery.cover
+	loot.camps = camps
 	spawner.survival = survival
 	spawner.squad = squad
 	spawner.camps = camps
@@ -268,6 +274,7 @@ func get_save_data() -> Dictionary:
 		"play_lock": squad.characters.find(play_lock) if play_lock else -1,
 		"roles": squad.characters.map(func(m): return squad_ai.role_for(m)),
 		"camps": camps.captured.duplicate(),
+		"zone": GameManager.zone_id,
 		"allies": allies.characters.map(func(a): return { "hp": a.stats.hp, "alive": a.is_alive, "cause": a.last_damage_cause, "cell": _vec_to_array(_safe_cell(a)) }),
 		"characters": characters,
 		"fallen": _fallen.duplicate(),
@@ -630,7 +637,7 @@ func _place_trap(type: int):
 func _on_loot():
 	var spot := loot.nearest_in_range(play.character.global_position)
 	if spot:
-		show_status(loot.collect(spot))
+		show_status(loot.collect(spot, play.character))
 
 var _last_dig_pct: int = -1
 

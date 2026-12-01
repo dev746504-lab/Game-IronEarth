@@ -364,27 +364,15 @@ func _tree():
 	var p := _spot(1.0)
 	if p == Vector2.INF: return
 	var s := _rng.randf_range(0.7, 1.2)
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.15 * s
-	trunk.bottom_radius = 0.28 * s
-	trunk.height = 7.0 * s
-	trunk.radial_segments = 6
 	var body := StaticBody3D.new()
-	_mesh(body, trunk, _bark, Transform3D(Basis(), Vector3(0, 3.5 * s, 0)))
+	var scale := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3.ZERO)
+	for part in scenery.tree_parts():  # the zone's tree: broadleaf, casuarina, coconut, mangrove
+		_mesh(body, part[0], null, scale * part[1])
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.25 * s
-	shape.height = 7.0 * s
-	_shape(body, shape, Transform3D(Basis(), Vector3(0, 3.5 * s, 0)))
-	var canopy := _canopy_mesh()
-	_mesh(body, canopy, null, Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(0, 4.8 * s, 0)))
+	shape.height = 4.0
+	_shape(body, shape, Transform3D(Basis(), Vector3(0, 2.0, 0)))
 	_place(body, p, 0.6)
-
-var _canopy: ArrayMesh
-func _canopy_mesh() -> ArrayMesh:
-	if _canopy == null:
-		_canopy = scenery._cross_cards(6.0, 4.5, 3)
-		_canopy.surface_set_material(0, scenery._foliage_material(scenery._paint_leaves(), Color(0.75, 0.9, 0.7), 0.25))
-	return _canopy
 
 # --- Plants (MultiMesh per tile; instances on a dug cell are hidden) ---
 
@@ -442,7 +430,7 @@ func _tall_grass(count: int):
 
 func _short_grass():
 	var mesh := scenery._cross_cards(1.0, 0.38, 2)
-	mesh.surface_set_material(0, scenery._foliage_material(_paint_grass(), Color.WHITE, 0.06))
+	mesh.surface_set_material(0, scenery._foliage_material(_paint_grass(), Zones.current()["grass_tint"], 0.06))
 	var xforms: Array[Transform3D] = []
 	var x := AREA.position.x
 	while x < AREA.end.x:

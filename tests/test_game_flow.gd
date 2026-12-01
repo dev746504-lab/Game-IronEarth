@@ -134,5 +134,37 @@ func _ready():
 	w2.queue_free()
 	GameManager.use_test_settings()
 
+	# Battle zones: chosen at "Chơi mới", saved, and they change the ground and the rules
+	_check(Zones.current()["name"] == "Củ Chi", "default zone: Củ Chi")
+	GameManager.zone_id = "rung_sac"
+	var w3 = load("res://scenes/game/game_world.tscn").instantiate()
+	add_child(w3)
+	await get_tree().process_frame
+	_check(w3.get_save_data()["zone"] == "rung_sac", "zone saved with the game")
+	var hard := 0
+	for y in range(1, w3.world_grid.layers):
+		for z in w3.world_grid.length:
+			for x in w3.world_grid.width:
+				var soil: int = w3.world_grid.get_cell(Vector3i(x, y, z)).soil_type
+				if soil == Constants.SoilType.LATERITE or soil == Constants.SoilType.ROCK: hard += 1
+	_check(hard == 0, "Rừng Sác: mud and clay only (no laterite / rock)")
+	_check(EnemySpawner.is_sweep_day(4) and not EnemySpawner.is_sweep_day(5), "Rừng Sác: sweeps every 2 days")
+	w3.queue_free()
+	await get_tree().process_frame
+	GameManager.zone_id = "vinh_moc"
+	var w4 = load("res://scenes/game/game_world.tscn").instantiate()
+	add_child(w4)
+	await get_tree().process_frame
+	var rng := RandomNumberGenerator.new()
+	var off_shore := false
+	for i in 50:
+		if w4.spawner.random_patrol_point(rng).x > Constants.GRID_WIDTH * Constants.CELL_SIZE: off_shore = true
+	_check(not off_shore, "Vịnh Mốc: patrols stay off the sea")
+	w4.queue_free()
+	await get_tree().process_frame
+	GameManager.zone_id = "cu_chi"
+	main.menu.show_zones()
+	_check(main.menu.zone_panel.visible and main.menu.zone_panel.find_children("*", "Button", true, false).size() == Zones.ORDER.size() + 1, "zone picker lists the zones")
+
 	print("game flow tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)

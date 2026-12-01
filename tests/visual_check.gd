@@ -4,6 +4,9 @@ extends Node
 
 func _ready():
 	if "--safe" in OS.get_cmdline_user_args(): SafeArea.forced = Vector4(79, 0, 79, 35)  # iPhone 14 Plus landscape
+	for arg in OS.get_cmdline_user_args():  # zone=<id>: render another battle zone
+		if arg.begins_with("zone="):
+			GameManager.zone_id = arg.substr(5)
 	var world = load("res://scenes/game/game_world.tscn").instantiate()
 	add_child(world)
 	var g: WorldGrid = world.world_grid

@@ -80,4 +80,4 @@ func _update_lighting():
 		var sky_light := lerpf(1.0, 0.04, underground_blend)  # no GI: fake the earth blocking the sky
 		env.background_energy_multiplier = lerpf(0.06, 1.0, daylight) * sky_light
 		env.ambient_light_energy = lerpf(0.22, 0.8, daylight) * sky_light  # night stays dark but readable in command mode
-		env.fog_light_color = NIGHT_FOG.lerp(DAY_FOG, daylight)
+		env.fog_light_color = NIGHT_FOG.lerp(Zones.current()["fog"], daylight)

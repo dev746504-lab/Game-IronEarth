@@ -39,6 +39,7 @@ func generate(seed_value: int):
 	var pocket := FastNoiseLite.new()
 	pocket.seed = seed_value + 1
 	pocket.frequency = 0.14
+	var remap: Dictionary = Zones.current()["soil_remap"]
 	cells.resize(width * length * layers)
 	astar.clear()
 	underground_dug_count = 0
@@ -51,6 +52,7 @@ func generate(seed_value: int):
 					cell.soil_type = Constants.SoilType.SURFACE
 				else:
 					cell.soil_type = _soil_for(y, vein.get_noise_3d(x, y * 4, z), pocket.get_noise_3d(x, y * 4, z))
+					cell.soil_type = remap.get(cell.soil_type, cell.soil_type)  # the zone's ground (mud, basalt…)
 				cells[_index(Vector3i(x, y, z))] = cell
 
 # Noise values are in [-1, 1]. Shallow = soft earth with clay veins and roots; middle = laterite

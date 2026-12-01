@@ -203,6 +203,22 @@ func _ready():
 	_check(not world.loot_button.disabled, "Nhặt enabled next to loot")
 	world._on_loot()
 	_check(world.survival.stats[Constants.Stat.FOOD] > food_before, "loot adds food")
+	# More supplies: ammo crates, first aid, dud bombs …; a daily set with some near the enemy camps
+	var ammo_l: float = world.survival.stats[Constants.Stat.AMMO]
+	world.loot._spawn(c.global_position + Vector3(0.8, 0, 0), "ammo")
+	world._on_loot()
+	_check(world.survival.stats[Constants.Stat.AMMO] > ammo_l or ammo_l >= 100.0, "ammo crate adds rounds")
+	c.stats.hp = 40.0
+	world.loot._spawn(c.global_position + Vector3(0.8, 0, 0), "medkit")
+	world._on_loot()
+	_check(c.stats.hp == 40.0 + LootManager.MEDKIT_HEAL, "first aid heals the one who picks it up")
+	var powder: int = GameManager.resources.get("gunpowder", 0)
+	world.loot._spawn(c.global_position + Vector3(0.8, 0, 0), "dud")
+	world._on_loot()
+	_check(GameManager.resources.get("gunpowder", 0) >= powder + 3, "a dud bomb gives explosive")
+	world.loot.respawn()
+	_check(world.loot.spots.size() == LootManager.SPOTS_PER_DAY, "%d supply spots a day" % LootManager.SPOTS_PER_DAY)
+	_check(world.loot.spots.any(func(s): return world.camps.camp_at(s.position) != -1 or EnemyCamps.CAMPS.any(func(k): return Vector2(s.position.x - k["pos"].x, s.position.z - k["pos"].z).length() < 23.0)), "some lie near the enemy camps")
 
 	# Back into the hole: walk over the entrance and fall in, then return to command mode
 	c.global_position = Vector3((cx + 0.5) * Constants.CELL_SIZE, 0.5, (cz + 0.5) * Constants.CELL_SIZE)

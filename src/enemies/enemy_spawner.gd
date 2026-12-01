@@ -71,12 +71,31 @@ func _physics_process(delta: float):
 func _on_day_changed(day: int):
 	detected_entrances.clear()  # dogs sniff again each day
 	spawn_for_day(day)
+	var bombs: int = Zones.current()["daily_bombing"]
+	if operations and bombs > 0:  # Vịnh Mốc: the noon bombing run
+		_bombing_run_later(bombs)
 	if operations and is_sweep_day(day):
 		await get_tree().create_timer(SWEEP_DELAY).timeout
 		start_sweep(day)
 
+const BOMBING_HOUR_SECONDS: float = Constants.DAY_DURATION_SECONDS * 0.25  # noon
+
+func _bombing_run_later(bombs: int):
+	await get_tree().create_timer(BOMBING_HOUR_SECONDS).timeout
+	bombing_run(bombs)
+
+# Planes over the tunnels: bombs on dug cells (and the ground around them)
+func bombing_run(bombs: int):
+	EventBus.bombing_started.emit()
+	var dug := world_grid.get_dug_cells()
+	for i in bombs:
+		await get_tree().create_timer(RAID_BOMB_INTERVAL).timeout
+		if dug.is_empty(): return
+		var target := world_grid.cell_to_world(dug.pick_random())
+		drop_bomb(Vector3(target.x + randf_range(-4, 4), 0.0, target.z + randf_range(-4, 4)))
+
 static func is_sweep_day(day: int) -> bool:
-	return day >= SWEEP_FIRST_DAY and (day - SWEEP_FIRST_DAY) % SWEEP_EVERY == 0
+	return day >= SWEEP_FIRST_DAY and (day - SWEEP_FIRST_DAY) % int(Zones.current()["sweep_every"]) == 0
 
 func spawn_for_day(day: int):
 	for e in enemies.duplicate():  # yesterday's patrols go; garrisons stay at their posts
@@ -87,7 +106,8 @@ func spawn_for_day(day: int):
 		camps.reinforce(day)
 	if _open_sides().is_empty(): return  # every stronghold is ours: nowhere for patrols to come from
 	var phase := phase_for_day(day)
-	for i in mini(randi_range(phase["count"][0], phase["count"][1]), room_left()):
+	var count := roundi(randi_range(phase["count"][0], phase["count"][1]) * float(Zones.current()["patrol_mult"]))
+	for i in mini(count, room_left()):
 		spawn(phase["types"].pick_random(), edge_point())
 
 func _open_sides() -> Array[String]:
@@ -214,7 +234,7 @@ func spawn(type: int, pos: Vector3) -> Enemy:
 
 # Patrol area: the grid's surface plus the paddy
 func random_patrol_point(rng: RandomNumberGenerator) -> Vector3:
-	var max_x := Constants.GRID_WIDTH * Constants.CELL_SIZE + SurfaceScenery.PADDY_WIDTH - 2.0
+	var max_x := Constants.GRID_WIDTH * Constants.CELL_SIZE + (SurfaceScenery.PADDY_WIDTH if Zones.current()["water_walkable"] else 0.0) - 2.0
 	var max_z := Constants.GRID_LENGTH * Constants.CELL_SIZE - 2.0
 	for i in 20:
 		var p := Vector3(rng.randf_range(2.0, max_x), 0.0, rng.randf_range(2.0, max_z))

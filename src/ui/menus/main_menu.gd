@@ -2,6 +2,7 @@ class_name MainMenu
 extends Control
 
 var settings_menu: SettingsMenu
+var zone_panel: Control
 
 # Title screen: Chơi mới / Tiếp tục (enabled by Main when a save exists) / Tưởng niệm.
 
@@ -35,7 +36,7 @@ func _ready():
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(0, 24)
 	box.add_child(spacer)
-	box.add_child(_button("Chơi mới", new_game_pressed.emit))
+	box.add_child(_button("Chơi mới", show_zones))
 	continue_button = _button("Tiếp tục", continue_pressed.emit)
 	continue_button.disabled = true
 	box.add_child(continue_button)
@@ -44,6 +45,47 @@ func _ready():
 	box.add_child(_button("Cài đặt", func(): settings_menu.open()))
 	_build_memorial_panel()
 	add_child(settings_menu)  # last: drawn over the menu
+
+# "Chơi mới" → choose the battle zone (đặc khu)
+func show_zones():
+	if zone_panel: zone_panel.queue_free()
+	zone_panel = Control.new()
+	zone_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(zone_panel)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.02, 0.95)
+	zone_panel.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 100
+	box.offset_right = -100
+	box.offset_top = 24
+	box.offset_bottom = -16
+	box.add_theme_constant_override("separation", 12)
+	zone_panel.add_child(box)
+	box.add_child(_label("Chọn đặc khu", 42, Color(0.95, 0.82, 0.55)))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(grid)
+	for id in Zones.ORDER:
+		var z: Dictionary = Zones.ZONES[id]
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(520, 150)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card.add_theme_font_size_override("font_size", 19)
+		card.text = "%s — %s\n%s\n▸ %s" % [z["name"], z["region"], z["blurb"], z["traits"]]
+		card.pressed.connect(func():
+			GameManager.zone_id = id
+			zone_panel.visible = false
+			new_game_pressed.emit())
+		grid.add_child(card)
+	box.add_child(_button("Quay lại", func(): zone_panel.visible = false))
 
 func show_memorial():
 	var wall := GameManager.load_memorial()

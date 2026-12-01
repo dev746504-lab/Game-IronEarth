@@ -56,6 +56,7 @@ func _ready():
 	EventBus.cell_dug.connect(_on_cell_dug)
 	for soil in SOIL_TEXTURES:
 		_materials[soil] = make_soil_material(SOIL_TEXTURES[soil])
+	_materials[Constants.SoilType.SURFACE] = SurfaceScenery.ground_material()  # the zone's ground
 
 static func make_soil_material(texture_id: String) -> StandardMaterial3D:
 	var path := TEXTURE_DIR + texture_id + "/" + texture_id

@@ -170,7 +170,7 @@ func _sight_range(player: GameCharacter) -> float:
 		sight *= SHAFT_SIGHT_FACTOR
 	if searching:
 		sight *= SEARCH_SIGHT_FACTOR
-	return sight
+	return sight * float(Zones.current()["sight_mult"])
 
 func _try_shoot(player: GameCharacter):
 	if spawner.combat.ambush_active: return  # GDD: 5 s before they return fire
