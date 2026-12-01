@@ -55,7 +55,7 @@ static func role_of(c: GameCharacter) -> String:
 func _physics_process(delta: float):
 	if not enabled or world == null or world.squad == null: return
 	var player: GameCharacter = world.play.character if world.play.is_active() else null
-	for c: GameCharacter in world.squad.characters:
+	for c: GameCharacter in world.squad.characters + world.allies.characters:
 		if c == player or not c.is_alive or c.is_away:
 			_st.erase(c)
 			continue
@@ -309,9 +309,11 @@ func _fight(c: GameCharacter, st: Dictionary, role: String, hunted: bool, delta:
 	c.rotation.y = atan2(to.x, to.z)
 	if st["cooldown"] > 0.0: return true
 	var survival: SurvivalManager = world.survival
-	if survival.stats[Constants.Stat.AMMO] < 1.0: return true
+	var ours: bool = c in world.squad.characters  # allied cells shoot from their own supply
+	if ours and survival.stats[Constants.Stat.AMMO] < 1.0: return true
 	st["cooldown"] = FIRE_INTERVAL + randf() * 0.6
-	survival.modify(Constants.Stat.AMMO, -1.0)
+	if ours:
+		survival.modify(Constants.Stat.AMMO, -1.0)
 	c.body_mesh.aim_for(2.0)
 	c.body_mesh.play_action("rifle_fire")
 	var muzzle := c.global_position + Vector3(0, 1.3, 0)

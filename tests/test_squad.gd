@@ -25,6 +25,18 @@ func _ready():
 	var cx := Constants.GRID_WIDTH / 2
 	var cz := Constants.GRID_LENGTH / 2
 	_check(squad.characters.size() == 3, "3 starting characters")
+	# Allied cells: 4 more guerrillas in two bases of their own; not the player's squad
+	var allies: SquadManager = world.allies
+	_check(allies.characters.size() == 4 and not allies.is_player_squad, "4 allies in their own cells")
+	for a in allies.characters:
+		_check(world.world_grid.is_walkable(a.cell) and a.cell.y == 1 and not a in squad.characters, "%s starts in their own tunnel" % a.stats.display_name)
+	_check(Vector2(allies.characters[0].cell.x, allies.characters[0].cell.z).distance_to(Vector2(allies.characters[2].cell.x, allies.characters[2].cell.z)) > 10.0, "two separate bases")
+	_check(not allies.characters.any(func(a): return a.is_leader), "allies don't lead the squad")
+	var over := [false]
+	EventBus.game_over.connect(func(_w): over[0] = true)
+	for a in allies.characters:
+		a.take_damage(1000.0, "Bom")
+	_check(not over[0] and squad.get_alive_characters().size() == 3, "losing the allied cells doesn't end the game")
 	var hai_lua := squad.characters[2]
 	_check(hai_lua.stats.display_name == "Hai Lúa" and hai_lua.cell == Vector3i(cx + 1, 1, cz), "Hai Lúa starts at east of chamber")
 

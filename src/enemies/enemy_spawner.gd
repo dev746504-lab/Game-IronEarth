@@ -26,6 +26,7 @@ var world_grid: WorldGrid
 var cover: SurfaceCover
 var survival: SurvivalManager
 var squad: SquadManager
+var allies: SquadManager
 var play: PlayController
 var combat: CombatManager
 var cycle: DayNightCycle
@@ -93,8 +94,9 @@ func targets() -> Array[GameCharacter]:
 	var result: Array[GameCharacter] = []
 	var player := get_player()
 	if player: result.append(player)
-	if squad:
-		for c in squad.characters:
+	for group: SquadManager in [squad, allies]:
+		if group == null: continue
+		for c in group.characters:
 			if c != player and c.is_alive and not c.is_away and c.global_position.y > -1.0:
 				result.append(c)
 	return result

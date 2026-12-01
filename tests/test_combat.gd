@@ -240,10 +240,21 @@ func _ready():
 			await _frames(10)
 			if foe.hp < 400.0: break
 		_check(foe.hp < 400.0, "the guard shoots an enemy coming close (hp %.0f)" % foe.hp)
+	# An allied cell's guard shoots from its own supply, not the squad's ammo
+	var ally_guard: GameCharacter = world.allies.characters[0]
+	ally_guard.global_position = Vector3(4, 0.1, 4)
+	world.squad_ai._st[ally_guard] = { "mode": "surface", "home": false, "rest": 0.0, "goal": Vector3(4, 0, 4), "wait": 0.0, "cooldown": 0.0, "repath": 0.0, "stuck": 0.0, "side": 0.0 }
+	ally_guard.current_task = SquadAI.TASK
+	var ammo_before: float = survival.stats[Constants.Stat.AMMO]
+	var ally_foe := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(4, 0.1, 14), 400.0)
+	for i in 48:
+		await _frames(10)
+		if ally_foe.hp < 400.0: break
+	_check(ally_foe.hp < 400.0 and survival.stats[Constants.Stat.AMMO] >= ammo_before - 2.0, "an ally fights with its own ammo (hp %.0f)" % ally_foe.hp)
 	await _clear_enemies()
 	combat.ambush_remaining = 0.0
 	world.squad_ai.enabled = false
-	for m in world.squad.characters:  # back to their posts for the bomb test
+	for m in world.squad.characters + world.allies.characters:  # back to their posts for the bomb test
 		if m != c:
 			world.squad_ai._release(m)
 			m.position = m._floor_of(m.cell)

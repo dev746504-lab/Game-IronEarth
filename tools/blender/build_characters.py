@@ -3,7 +3,7 @@ and the Mixamo-compatible rig, so Mixamo animations play on it directly.
 
 Run (one character per Blender process):
   blender -b --python tools/blender/build_characters.py -- <character id> <output dir>
-Ids: ba_muoi, chi_tu, hai_lua, soldier_a, soldier_b. Clothes are recoloured in Godot (Humanoid).
+Ids: ba_muoi, chi_tu, hai_lua, sau_dom, ut_hoa, bay_rang, nam_lan, soldier_a, soldier_b. Clothes are recoloured in Godot (Humanoid).
 """
 import os
 import sys
@@ -36,6 +36,31 @@ CHARACTERS = {
         "race": {"asian": 1.0, "african": 0.0, "caucasian": 0.0},
         "skin": "young_asian_male", "hair": "short02", "brows": "eyebrow002",
         "clothes": ["male_casualsuit03", "cortu_t-bar"], "dye": {"male_casualsuit03": (0.035, 0.035, 0.04)},
+    },
+    # Allied cells in their own tunnels (Tổ Tây, Tổ Nam)
+    "sau_dom": {
+        "macro": {"gender": 1.0, "age": 0.55, "muscle": 0.6, "weight": 0.45, "height": 0.45, "proportions": 0.6},
+        "race": {"asian": 1.0, "african": 0.0, "caucasian": 0.0},
+        "skin": "young_asian_male", "hair": "short01", "brows": "eyebrow003",
+        "clothes": ["male_casualsuit01", "cortu_t-bar"], "dye": {"male_casualsuit01": (0.05, 0.04, 0.035)},
+    },
+    "ut_hoa": {
+        "macro": {"gender": 0.0, "age": 0.42, "muscle": 0.45, "weight": 0.35, "height": 0.32, "proportions": 0.6},
+        "race": {"asian": 1.0, "african": 0.0, "caucasian": 0.0},
+        "skin": "young_asian_female", "hair": "braid01", "brows": "eyebrow006",
+        "clothes": ["female_casualsuit01", "cortu_t-bar"], "dye": {"female_casualsuit01": (0.03, 0.03, 0.03)},
+    },
+    "bay_rang": {
+        "macro": {"gender": 1.0, "age": 0.8, "muscle": 0.45, "weight": 0.38, "height": 0.4, "proportions": 0.55},
+        "race": {"asian": 1.0, "african": 0.0, "caucasian": 0.0},
+        "skin": "old_asian_male", "hair": "short03", "brows": "eyebrow008",
+        "clothes": ["male_casualsuit03", "cortu_t-bar"], "dye": {"male_casualsuit03": (0.04, 0.045, 0.07)},
+    },
+    "nam_lan": {
+        "macro": {"gender": 0.0, "age": 0.6, "muscle": 0.5, "weight": 0.45, "height": 0.36, "proportions": 0.6},
+        "race": {"asian": 1.0, "african": 0.0, "caucasian": 0.0},
+        "skin": "middleage_asian_female", "hair": "bob01", "brows": "eyebrow009",
+        "clothes": ["female_casualsuit01", "cortu_t-bar"], "dye": {"female_casualsuit01": (0.05, 0.04, 0.035)},
     },
     "soldier_a": {
         "macro": {"gender": 1.0, "age": 0.5, "muscle": 0.65, "weight": 0.5, "height": 0.62, "proportions": 0.6},
@@ -80,7 +105,7 @@ def build(cid: str, out_dir: str):
     for mat in bpy.data.materials:
         if not mat.use_nodes:
             continue
-        cutout = any(k in mat.name.lower() for k in ("hair", "brow", "lash", "short0", "ponytail"))
+        cutout = any(k in mat.name.lower() for k in ("hair", "brow", "lash", "short0", "ponytail", "braid", "bob0"))
         for node in mat.node_tree.nodes:
             if node.type == "BSDF_PRINCIPLED":
                 alpha = node.inputs["Alpha"]

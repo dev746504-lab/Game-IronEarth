@@ -10,6 +10,17 @@ const STARTING_SQUAD: Array[Dictionary] = [
 	{ "id": "hai_lua", "name": "Hai Lúa", "max_hp": 100.0, "dig": 2, "combat": 2, "stealth": 5, "color": Color("#4444ff") },
 ]
 
+# Allied guerrilla cells: their own tunnels, their own supplies (not the squad's stats), not commanded —
+# SquadAI runs them by their roles. Two per cell; "cell" = which base in GameWorld.ALLY_BASES.
+const ALLY_CELLS: Array[Dictionary] = [
+	{ "id": "sau_dom",  "name": "Sáu Đởm",  "max_hp": 100.0, "dig": 2, "combat": 4, "stealth": 3, "color": Color("#ffaa44"), "cell": 0 },
+	{ "id": "ut_hoa",   "name": "Út Hoa",   "max_hp": 80.0,  "dig": 2, "combat": 2, "stealth": 5, "color": Color("#ff66cc"), "cell": 0 },
+	{ "id": "bay_rang", "name": "Bảy Rạng", "max_hp": 90.0,  "dig": 4, "combat": 3, "stealth": 2, "color": Color("#66ddff"), "cell": 1 },
+	{ "id": "nam_lan",  "name": "Năm Lan",  "max_hp": 80.0,  "dig": 3, "combat": 4, "stealth": 3, "color": Color("#ccff66"), "cell": 1 },
+]
+
+var roster: Array[Dictionary] = STARTING_SQUAD
+var is_player_squad: bool = true  # false: an allied cell — no leader, its loss doesn't end the game
 var world_grid: WorldGrid
 var view_layer: int = 0  # characters on layers above the cutaway are hidden
 var characters: Array[GameCharacter] = []
@@ -20,6 +31,8 @@ func _ready():
 	EventBus.character_died.connect(_on_character_died)
 
 func _on_character_died(character):
+	if not character in characters: return
+	if not is_player_squad: return
 	if character.is_leader:
 		_promote_leader()
 	if get_alive_characters().is_empty():
@@ -27,8 +40,8 @@ func _on_character_died(character):
 
 func spawn_squad(grid: WorldGrid, start_cells: Array[Vector3i]):
 	world_grid = grid
-	for i in STARTING_SQUAD.size():
-		var d: Dictionary = STARTING_SQUAD[i]
+	for i in roster.size():
+		var d: Dictionary = roster[i]
 		var stats := CharacterStats.new()
 		stats.id = d["id"]
 		stats.display_name = d["name"]
@@ -41,7 +54,8 @@ func spawn_squad(grid: WorldGrid, start_cells: Array[Vector3i]):
 		add_child(c)
 		c.setup(stats, grid, start_cells[i], d["color"])
 		characters.append(c)
-	characters[0].is_leader = true  # Ba Mười leads
+	if is_player_squad:
+		characters[0].is_leader = true  # Ba Mười leads
 
 # GDD: the next highest combat skill takes over
 func _promote_leader():

@@ -100,10 +100,17 @@ func _draw_big():
 	_draw_ground(to_map, k, area)
 	for s in STRONGHOLDS:
 		_stronghold(to_map.call(s.x, s.y), 11.0)
+	# Whose tunnels are whose
+	var cs := Constants.CELL_SIZE
+	var main_at: Vector2 = to_map.call(Constants.GRID_WIDTH / 2 * cs, Constants.GRID_LENGTH / 2 * cs)
+	_draw_text("Hầm ta", main_at + Vector2(-26, -14), 15, C_ENTRANCE)
+	for b in world.ALLY_BASES:
+		var at: Vector2 = to_map.call(b["x"] * cs, b["z"] * cs)
+		_draw_text(b["name"], at + Vector2(-24, -14), 15, C_ALLY)
 	_draw_people(to_map, area, 5.5)
 	draw_rect(area, Color(1, 1, 1, 0.6), false, 2.0)
 	_draw_text("Bắc ↑", origin + Vector2(map_size.x - 54, 20), 16, Color.WHITE)
-	_legend([["Quân ta", C_ALLY, "dot"], ["Bạn", C_ME, "arrow"], ["Lính địch", C_ENEMY, "dot"], ["Cứ điểm địch", C_ENEMY, "camp"],
+	_legend([["Quân ta / tổ bạn", C_ALLY, "dot"], ["Bạn", C_ME, "arrow"], ["Lính địch", C_ENEMY, "dot"], ["Cứ điểm địch", C_ENEMY, "camp"],
 		["Hầm", C_TUNNEL, "square"], ["Cửa hầm", C_ENTRANCE, "ring"], ["Ruộng lúa", C_PADDY, "square"]],
 		Vector2(origin.x, area.end.y + 12), 17)
 	_draw_text("Chạm để đóng bản đồ", Vector2(origin.x, area.end.y + 54), 14, Color(1, 1, 1, 0.6))
@@ -128,7 +135,7 @@ func _draw_people(to_map: Callable, clip: Rect2, r: float):
 		var p: Vector2 = to_map.call(e.global_position.x, e.global_position.z)
 		if clip.has_point(p): _dot(p, r, C_ENEMY)
 	var me: GameCharacter = world.play.character
-	for c in world.squad.characters:
+	for c in world.squad.characters + world.allies.characters:
 		if c == me or not c.is_alive or c.is_away: continue
 		var p: Vector2 = to_map.call(c.global_position.x, c.global_position.z)
 		if clip.has_point(p): _dot(p, r, C_ALLY)

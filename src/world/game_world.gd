@@ -41,6 +41,12 @@ var _game_over: bool = false
 var game_over_screen: GameOverScreen
 var pause_menu: PauseMenu
 var mini_map: MiniMap
+var allies: SquadManager  # allied cells in their own tunnels (Tổ Tây, Tổ Nam)
+# Allied bases: an entrance over a 3×2 chamber on layer 1 (cell coords of the entrance column)
+const ALLY_BASES: Array[Dictionary] = [
+	{ "name": "Tổ Tây", "x": 6, "z": 9 },
+	{ "name": "Tổ Nam", "x": 24, "z": 26 },
+]
 var squad_ai: SquadAI
 var play_lock: GameCharacter  # GDD-style commitment: the chosen character is played until they fall
 var _picker: Control
@@ -52,6 +58,11 @@ const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponTyp
 
 func _ready():
 	_set_hud_icons()
+	allies = SquadManager.new()
+	allies.name = "Allies"
+	allies.roster = SquadManager.ALLY_CELLS
+	allies.is_player_squad = false
+	add_child(allies)
 	squad_ai = SquadAI.new()  # squad mates follow and fight alongside the player
 	squad_ai.world = self
 	add_child(squad_ai)
@@ -164,6 +175,7 @@ func _wire_systems():
 	loot.cover = $SurfaceScenery.cover
 	spawner.survival = survival
 	spawner.squad = squad
+	spawner.allies = allies
 	spawner.play = play
 	spawner.combat = combat
 	spawner.cycle = cycle
@@ -178,6 +190,7 @@ func _start_new_game():
 	world_grid.generate(randi())
 	renderer.render_full_grid()   # must run before any dig: the renderer redraws on cell_dug
 	squad.spawn_squad(world_grid, _carve_starting_base())
+	allies.spawn_squad(world_grid, _carve_ally_bases(false))
 	GameManager.reset()  # after carving: the pre-dug base must not yield clay
 	survival.reset()
 
@@ -215,6 +228,7 @@ func get_save_data() -> Dictionary:
 		"resources": GameManager.resources.duplicate(),
 		"play_lock": squad.characters.find(play_lock) if play_lock else -1,
 		"roles": squad.characters.map(func(m): return squad_ai.role_for(m)),
+		"allies": allies.characters.map(func(a): return { "hp": a.stats.hp, "alive": a.is_alive, "cause": a.last_damage_cause, "cell": _vec_to_array(_safe_cell(a)) }),
 		"characters": characters,
 		"fallen": _fallen.duplicate(),
 		"detected_entrances": detected,
@@ -225,11 +239,22 @@ func _restore(data: Dictionary):
 	world_grid.generate(int(data["seed"]))  # same seed → same undug soil
 	for c in data["cells"]:
 		world_grid.restore_dug_cell(Vector3i(int(c[0]), int(c[1]), int(c[2])), c[3], c[4], int(c[5]))
+	var ally_starts := _carve_ally_bases(true)  # saves from before the allied cells: open their bases
 	renderer.render_full_grid()
 	var start_cells: Array[Vector3i] = []
 	for c in data["characters"]:
 		start_cells.append(_array_to_vec(c["cell"]))
 	squad.spawn_squad(world_grid, start_cells)
+	var saved_allies: Array = data.get("allies", [])
+	for i in mini(saved_allies.size(), ally_starts.size()):
+		ally_starts[i] = _array_to_vec(saved_allies[i]["cell"])
+	allies.spawn_squad(world_grid, ally_starts)
+	for i in mini(saved_allies.size(), allies.characters.size()):
+		var a := allies.characters[i]
+		a.stats.hp = saved_allies[i]["hp"]
+		a.last_damage_cause = saved_allies[i]["cause"]
+		if not saved_allies[i]["alive"]:
+			a.restore_dead()
 	for i in data["characters"].size():
 		var saved: Dictionary = data["characters"][i]
 		var c := squad.characters[i]
@@ -296,6 +321,29 @@ func _auto_pause():
 
 # New game: an entrance in the middle of the map above a 3×3 chamber on layer 1.
 # Returns the squad's start cells.
+# Each allied base: entrance + 3×2 chamber; returns the start cells in ALLY_CELLS order.
+# silent = loading an old save: open the cells without signals (before rendering), like restored cells.
+func _carve_ally_bases(silent: bool) -> Array[Vector3i]:
+	var starts: Array[Vector3i] = []
+	for b in ALLY_BASES:
+		var x: int = b["x"]
+		var z: int = b["z"]
+		var cells: Array[Vector3i] = [Vector3i(x, 0, z)]
+		for dx in range(-1, 2):
+			for dz in range(0, 2):
+				cells.append(Vector3i(x + dx, 1, z + dz))
+		for c in cells:
+			if world_grid.is_walkable(c): continue
+			if silent:
+				world_grid.restore_dug_cell(c, c.y == 0, false, 0)
+			else:
+				world_grid.dig_cell(c)
+	for d in SquadManager.ALLY_CELLS:
+		var b: Dictionary = ALLY_BASES[d["cell"]]
+		var first := starts.filter(func(s): return s.x == b["x"] - 1 and s.z == b["z"]).is_empty()
+		starts.append(Vector3i(b["x"] - 1 if first else b["x"] + 1, 1, b["z"]))
+	return starts
+
 func _carve_starting_base() -> Array[Vector3i]:
 	var cx := Constants.GRID_WIDTH / 2
 	var cz := Constants.GRID_LENGTH / 2
@@ -320,7 +368,7 @@ func _on_phase_changed(is_night: bool):
 		show_status("Trời sáng — mau về hầm!")
 
 func _on_character_died(c: GameCharacter):
-	show_status("%s đã hy sinh" % c.stats.display_name)
+	show_status("%s%s đã hy sinh" % [c.stats.display_name, "" if c in squad.characters else " (tổ bạn)"])
 	var entry := { "name": c.stats.display_name, "day": cycle.current_day, "cause": c.last_damage_cause if c.last_damage_cause != "" else "Không rõ" }
 	_fallen.append(entry)
 	var record := entry.duplicate()
@@ -369,6 +417,7 @@ func enter_play(c: GameCharacter = null) -> bool:
 	touch_input.set_process_unhandled_input(false)
 	renderer.set_view_layer(0)  # no cutaway while walking around
 	squad.view_layer = 0
+	allies.view_layer = 0
 	rooms.set_view_layer(0)
 	play.attach(c)
 	var jobs: PackedStringArray = []
@@ -620,5 +669,6 @@ func set_view_layer(layer: int):
 	command_camera.set_focus_layer(shown)
 	touch_input.view_layer = shown
 	squad.view_layer = shown
+	allies.view_layer = shown
 	rooms.set_view_layer(shown)
 	layer_label.text = "Mặt đất" if shown == 0 else "Tầng -%d" % shown

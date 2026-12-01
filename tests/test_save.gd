@@ -66,7 +66,8 @@ func _ready():
 	_check(JSON.stringify(b.get_save_data()) == JSON.stringify(expected), "loaded world re-saves identically")
 	var gb: WorldGrid = b.world_grid
 	_check(gb.get_cell(Vector3i(3, 4, 3)).soil_type == undug_soil, "undug soil regenerated from the seed")
-	_check(gb.is_walkable(new_entrance) and gb.entrances.size() == 2, "entrances restored")
+	_check(gb.is_walkable(new_entrance) and gb.entrances.size() == 2 + b.ALLY_BASES.size(), "entrances restored (+ the allied cells' own)")
+	_check(b.allies.characters.size() == 4 and b.allies.characters.all(func(a): return gb.is_walkable(a.cell)), "allied cells restored in their tunnels")
 	_check(not gb.find_path(Vector3i(cx, 1, cz), Vector3i(cx + 4, 1, cz)).is_empty(), "tunnel paths restored")
 	_check(b.rooms.count_rooms(Constants.RoomType.STORAGE) == 1 and b.survival.get_max(Constants.Stat.FOOD) == 150.0, "storage restored (food cap 150)")
 	var sb: SquadManager = b.squad
