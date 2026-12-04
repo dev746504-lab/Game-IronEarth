@@ -8,6 +8,8 @@ extends Node
 # With "bot" in the arguments a simple player takes part: in Play mode by day, shoots what it sees, picks up
 # supplies, goes down to the tunnels at night or when hurt, and a forager goes out at night:
 #   godot --headless --fixed-fps 20 --path . tests/sim_balance.tscn -- 15 bot diff=hard cu_chi
+# "deep" first digs three cells on layer 2 under the chamber and moves the squad down (bombs only reach layers 0–1):
+#   godot --headless --fixed-fps 20 --path . tests/sim_balance.tscn -- 15 bot deep diff=normal cu_chi
 # Fixed fps = a fixed step per frame (no real-time wait); 20 physics ticks a second keeps it quick —
 # coarser than the game's 60, fine for a balance picture, not for exact fights.
 const TICKS := 20
@@ -15,6 +17,7 @@ const WALL_LIMIT_MS := 150000
 
 var _kills: int = 0
 var _bot_on: bool = false
+var _deep: bool = false
 
 func _ready():
 	Engine.physics_ticks_per_second = TICKS
@@ -25,6 +28,9 @@ func _ready():
 	if args.size() > 0: days = int(args[0])
 	if args.size() > 1: zones = args.slice(1)
 	for a in args.duplicate():
+		if a == "deep":
+			_deep = true
+			zones.erase(a)
 		if a == "bot":
 			_bot_on = true
 			zones.erase(a)
@@ -36,12 +42,34 @@ func _ready():
 		await _run(z, days)
 	get_tree().quit()
 
+# Three cells on layer 2 under the middle of the chamber, then everyone moves down (a player's first job)
+func _dig_deep(world):
+	var cx := Constants.GRID_WIDTH / 2
+	var cz := Constants.GRID_LENGTH / 2
+	var cells: Array[Vector3i] = [Vector3i(cx, 2, cz), Vector3i(cx - 1, 2, cz), Vector3i(cx + 1, 2, cz)]
+	var left := TICKS * 400  # at most 400 s of game time
+	while left > 0 and not cells.all(func(c): return world.world_grid.is_walkable(c)):
+		for c in cells:
+			if not world.world_grid.is_walkable(c): world.squad.command_cell(c)  # no-op while someone is already on it
+		for i in TICKS:
+			await get_tree().physics_frame
+		left -= TICKS
+	for i in world.squad.characters.size():
+		world.squad.characters[i].path.clear()
+		world.squad.characters[i].current_task = "idle"
+		world.squad.command_cell(cells[i])
+	for i in TICKS * 20:
+		await get_tree().physics_frame
+	print("(dug deep: %s, squad cells %s)" % [cells.all(func(c): return world.world_grid.is_walkable(c)), world.squad.characters.map(func(c): return c.cell)])
+
 func _run(zone: String, days: int):
 	GameManager.zone_id = zone
 	_kills = 0
 	var world = load("res://scenes/game/game_world.tscn").instantiate()
 	add_child(world)
 	world.squad_ai.enabled = true
+	if _deep:
+		await _dig_deep(world)
 	if _bot_on:
 		for c in world.squad.characters:
 			world.squad_ai.set_role(c, "worker")  # the mates stay below (the player decides who fights)
@@ -83,10 +111,13 @@ func _run(zone: String, days: int):
 	await get_tree().process_frame
 
 
-# A simple sneaky player: day on the surface (loot, crouched), home at night or when noticed or hurt
+# A simple sneaky player: out at night (the game's stealth time: soldiers see 12 m, 7 m if crouched), home by day
+# or when noticed or hurt
 class Bot extends Node:
 	var world
 	var _t: float = 0.0
+	const WARY := 14.0
+	const LOOT_RADIUS := 45.0
 
 	func _physics_process(delta: float):
 		_t -= delta
@@ -95,7 +126,9 @@ class Bot extends Node:
 		var play: PlayController = world.play
 		var night: bool = world.cycle.is_night
 		if not play.is_active():
-			if not night and world.squad.get_alive_characters().size() > 0:
+			var e0: Vector3 = world.world_grid.cell_to_world(world.world_grid.entrances[0])
+			var clear: bool = not world.spawner.enemies.any(func(e): return e.hp > 0.0 and e.global_position.distance_to(e0) < WARY + 6.0)
+			if night and clear and world.squad.get_alive_characters().size() > 0:
 				if world.enter_play():
 					world.combat.weapon_index = 1  # the rifle
 					var e: Vector3 = world.world_grid.cell_to_world(world.world_grid.entrances[0])
@@ -106,12 +139,13 @@ class Bot extends Node:
 		# Sneaky: crouches, never starts a fight (shots raise exposure: raids, bombs); shoots only what is almost on top of it
 		world.crouch_button.button_pressed = true
 		var foes: Array = world.spawner.enemies.filter(func(e): return e.hp > 0.0 and e.global_position.distance_to(c.global_position) < 5.0)
-		var noticed: bool = world.spawner.enemies.any(func(e): return e.hp > 0.0 and e.state == Enemy.State.ATTACK)
+		# Careful: heads home as soon as any soldier is within WARY m or has noticed it
+		var noticed: bool = world.spawner.enemies.any(func(e): return e.hp > 0.0 and (e.state == Enemy.State.ATTACK or e.global_position.distance_to(c.global_position) < WARY))
 		play._joy_vector = Vector2.ZERO
 		if c.global_position.y < -0.5:  # already below: out of Play mode (and wait for day)
 			world.exit_play()
 			return
-		if night or hurt or noticed:
+		if not night or hurt or noticed:
 			_go_home(play, c)
 			return
 		if not foes.is_empty():
@@ -135,7 +169,7 @@ class Bot extends Node:
 		var best: Node3D = null
 		for s in world.loot.spots:
 			var d: float = s.global_position.distance_to(c.global_position)
-			if d > 70.0: continue
+			if d > LOOT_RADIUS: continue
 			if world.spawner.enemies.any(func(e): return e.hp > 0.0 and e.global_position.distance_to(s.global_position) < 18.0): continue
 			if best == null or d < best.global_position.distance_to(c.global_position): best = s
 		return best

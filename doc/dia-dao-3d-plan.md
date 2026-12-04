@@ -154,6 +154,17 @@ Remaining folders from the 2D structure are reused as-is (`characters/`, `enemie
 | R4 ✅ | **Xe tăng and mìn** | **Tank** (days 11 and 14, one at the edge before the patrols; `Constants.EnemyType.TANK`): 300 HP, 40 damage, 45 m, a shot every 3 s, rifles and spears do 10 % (`armor` 0.9), blasts (grenade, tripwire, mine) and nothing else go through (`take_damage(amount, heavy)`), built from boxes with a hull collider, explodes when it dies, status line. **Mìn** (`TrapType.MINE`, 4 gunpowder + 3 metal, 250 damage in a 3 m blast, HUD button below the lamp row + key N, icon `mine.svg`). Two mines kill a tank |
 | R5 ✅ | **Release kit** | `README.md` (how to play, controls table, checks), `CREDITS.md`, `doc/release.md` (checklist, Windows / macOS / iOS / Android steps), version 0.2.0 (`project.godot`, four presets). **Flag: the Mixamo animation files are in a public repository** — their terms don't allow redistributing the raw files; make the repo private or drop that folder before sharing (listed first in the checklist) |
 
+### Balance evidence round (bot variants, Củ Chi, 3 difficulties, `tests/sim_balance.gd`)
+
+| Bot | Easy / Normal / Hard (day it was wiped out) | What it shows |
+|---|---|---|
+| Hides (no human) | – / 6–7 / – | thirst (45 water a day, one forager gives 20), raids, patrols shooting the forager |
+| Loot-and-shoot by day | 2 / 2 / 2 | shots → exposure → raids; kills → hunts |
+| Careful, by day (home when any soldier within 38 m) | 7 / 9 / 5 | it never gets to loot: soldiers are always near the entrance by day |
+| Careful, by night, digs 3 cells on layer 2 first (`bot deep`) | 7 / 7 / 7 | exposure reaches 80–95 every ~4 days (daily +10 without a kitchen, forage +6–14, loot +3) and the raid's bombs get whoever is on layers 0–1 or near the shaft; thirst / hunger from day 5 on hard |
+
+Reading: the tools for a long game exist (deep chamber, kitchen, night looting, traps), but nothing here proves a **human** reaches day 15; the bots don't build a kitchen, don't use traps, don't lead soldiers away. No numbers were changed from this. If playing by hand also ends around day 5–7, the first things to look at are the exposure sources (kitchen smoke +10 a day) and water (a night's forage gives 15–25 against 45 lost a day).
+
 ## 6. Building the Android APK
 
 Toolchain on this Mac (installed in Phase 10): JDK 17 `/opt/homebrew/opt/openjdk@17`, Android SDK `/opt/homebrew/share/android-commandlinetools` (platform-tools, build-tools 35.0.0), Godot export templates 4.7.2 (Android only), debug keystore `~/.android/debug.keystore`. Godot's editor settings point at these.
