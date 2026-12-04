@@ -109,7 +109,8 @@ func _shoot(c: GameCharacter, data: Dictionary, mult: float):
 		dir = (dir + basis.x * cos(a) * r + basis.y * sin(a) * r).normalized()
 		ray[1] = ray[0] + dir * data["range"]
 	Effects.muzzle_flash(c.get_parent(), c.global_position + Vector3(0, 1.3, 0))
-	Effects.sound(c.get_parent(), c.global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT)
+	var shot := Effects.GUNSHOT_AK if gun == Constants.WeaponType.AK else (Effects.GUNSHOT_MOSIN if gun == Constants.WeaponType.MOSIN else Effects.GUNSHOT)
+	Effects.sound(c.get_parent(), c.global_position + Vector3(0, 1.3, 0), shot)
 	var query := PhysicsRayQueryParameters3D.create(ray[0], ray[1], 1 | 4, [c.get_rid()])
 	var hit := c.get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty() and hit["collider"] is Enemy:

@@ -5,6 +5,8 @@ extends RefCounted
 # shortcut: light + glowing sphere + simple smoke particles; a real VFX pass can replace these
 
 const GUNSHOT := "res://assets/audio/sfx/gunshot_sks.wav"
+const GUNSHOT_AK := "res://assets/audio/sfx/gunshot_ak.wav"
+const GUNSHOT_MOSIN := "res://assets/audio/sfx/gunshot_mosin.wav"
 const EXPLOSION := "res://assets/audio/sfx/explosion.wav"
 
 # One-shot 3D sound that frees itself. bus "Surface" = muffled when the player is underground.

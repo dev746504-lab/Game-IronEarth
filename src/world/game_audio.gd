@@ -8,10 +8,27 @@ extends Node
 const SURFACE_BUS := "Surface"
 const CRICKETS := "res://assets/audio/sfx/crickets_loop.wav"
 const WIND := "res://assets/audio/sfx/wind_loop.wav"
+const BIRDS := "res://assets/audio/sfx/birds_loop.wav"
+const THEME := "res://assets/audio/sfx/music_theme.wav"
+const TENSION := "res://assets/audio/sfx/music_tension.wav"
+const PICKUP := "res://assets/audio/sfx/pickup.wav"
+const WHISTLE := "res://assets/audio/sfx/bomb_whistle.wav"
+const STING_WIN := "res://assets/audio/sfx/sting_win.wav"
+const STING_LOSE := "res://assets/audio/sfx/sting_lose.wav"
+const THEME_DB: float = -16.0
+const TENSION_DB: float = -13.0
+const FADE_DB_PER_SEC: float = 18.0
 const OPEN_CUTOFF := 20000.0
 const MUFFLED_CUTOFF := 550.0
 
 var cycle: DayNightCycle
+var spawner: EnemySpawner  # fights and sweeps bring the tense music in
+var _birds: AudioStreamPlayer
+var _theme: AudioStreamPlayer
+var _tension: AudioStreamPlayer
+var _tense: bool = false
+var _tense_check: float = 0.0
+var _over: bool = false
 var _crickets: AudioStreamPlayer
 var _wind: AudioStreamPlayer
 var _lowpass: AudioEffectLowPassFilter
@@ -21,6 +38,13 @@ func _ready():
 	_lowpass = AudioServer.get_bus_effect(bus, 0)
 	_crickets = _loop_player(CRICKETS)
 	_wind = _loop_player(WIND)
+	_birds = _loop_player(BIRDS)
+	_theme = _loop_player(THEME)
+	_tension = _loop_player(TENSION)
+	EventBus.bombing_started.connect(func(): play_ui(WHISTLE, -4.0))
+	EventBus.game_over.connect(func(won: bool):
+		_over = true
+		play_ui(STING_WIN if won else STING_LOSE, -2.0))
 
 static func ensure_surface_bus() -> int:
 	var bus := AudioServer.get_bus_index(SURFACE_BUS)
@@ -32,11 +56,21 @@ static func ensure_surface_bus() -> int:
 		AudioServer.add_bus_effect(bus, AudioEffectLowPassFilter.new())
 	return bus
 
-func _process(_delta: float):
+func _process(delta: float):
 	if cycle == null: return
 	var daylight := cycle.get_daylight()
 	_crickets.volume_db = lerpf(-8.0, -40.0, daylight)
 	_wind.volume_db = lerpf(-26.0, -16.0, daylight)
+	_birds.volume_db = lerpf(-60.0, -24.0, smoothstep(0.4, 1.0, daylight))
+	_tense_check -= delta
+	if _tense_check <= 0.0:
+		_tense_check = 0.25
+		_tense = spawner != null and (spawner.sweep_active or spawner.enemies.any(func(e): return e.hp > 0.0 and e.state == Enemy.State.ATTACK))
+	# Music: the calm theme, or the drums while something is going on; both fade, none after the game ends
+	var theme_to := -80.0 if _over else (THEME_DB - 10.0 if _tense else THEME_DB)
+	var tension_to := TENSION_DB if _tense and not _over else -80.0
+	_theme.volume_db = move_toward(_theme.volume_db, theme_to, FADE_DB_PER_SEC * delta)
+	_tension.volume_db = move_toward(_tension.volume_db, tension_to, FADE_DB_PER_SEC * delta)
 	_lowpass.cutoff_hz = lerpf(OPEN_CUTOFF, MUFFLED_CUTOFF, cycle.underground_blend)
 
 func _loop_player(path: String) -> AudioStreamPlayer:
@@ -50,3 +84,13 @@ func _loop_player(path: String) -> AudioStreamPlayer:
 	p.autoplay = true
 	add_child(p)
 	return p
+
+# One-shot, not positional (pickups, stings, the bomb whistle)
+func play_ui(path: String, volume_db: float = 0.0):
+	var p := AudioStreamPlayer.new()
+	p.stream = load(path)
+	p.volume_db = volume_db
+	p.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()

@@ -98,6 +98,8 @@ func _ready():
 	shooter.rotation.y = 0.0  # faces +Z = the player
 	await _frames(150)
 	_check(shooter.state == Enemy.State.ATTACK, "enemy spotted the player (state %d spot %.2f pos %s P %s)" % [shooter.state, shooter._spot, shooter.global_position, P])
+	await _frames(20)
+	_check(world.get_node("GameAudio")._tense, "the tense music comes in when a soldier attacks")
 	_check(shooter.shots_fired == 0, "no return fire during the ambush window")
 	while combat.ambush_active:
 		await _frames(10)

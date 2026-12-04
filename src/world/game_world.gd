@@ -195,6 +195,7 @@ func _apply_low_spec():
 
 func _wire_systems():
 	$GameAudio.cycle = cycle
+	$GameAudio.spawner = spawner
 	play.renderer = renderer
 	if OS.is_debug_build():
 		add_child(DebugOverlay.new())
@@ -638,6 +639,7 @@ func _on_loot():
 	var spot := loot.nearest_in_range(play.character.global_position)
 	if spot:
 		show_status(loot.collect(spot, play.character))
+		$GameAudio.play_ui(GameAudio.PICKUP, -4.0)
 
 var _last_dig_pct: int = -1
 var _icon_weapon: int = -1

@@ -3,6 +3,7 @@ extends Control
 
 var settings_menu: SettingsMenu
 var zone_panel: Control
+var _music: AudioStreamPlayer
 
 # Title screen: Chơi mới / Tiếp tục (enabled by Main when a save exists) / Tưởng niệm.
 
@@ -61,6 +62,14 @@ func _ready():
 	box.add_child(_button("Cài đặt", func(): settings_menu.open()))
 	_build_memorial_panel()
 	add_child(settings_menu)  # last: drawn over the menu
+	_music = AudioStreamPlayer.new()  # the calm theme, only while the menu shows
+	_music.stream = load("res://assets/audio/sfx/music_theme.wav")
+	_music.stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	_music.stream.loop_end = _music.stream.data.size() / 2
+	_music.volume_db = -12.0
+	add_child(_music)
+	visibility_changed.connect(func(): if is_visible_in_tree(): _music.play() else: _music.stop())
+	if is_visible_in_tree(): _music.play()
 
 # "Chơi mới" → choose the battle zone (đặc khu)
 func show_zones():
