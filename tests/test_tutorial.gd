@@ -54,7 +54,7 @@ func _ready():
 	var menu := SettingsMenu.new()
 	add_child(menu)
 	menu.open()
-	_check(menu.find_children("*", "HSlider", true, false).size() == 2, "settings menu has two volume sliders")
+	_check(menu.find_children("*", "HSlider", true, false).size() == 3, "settings menu has the volume, music and mouse sliders")
 	GameManager.save_settings()
 	print("tutorial tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(1 if _failures else 0)

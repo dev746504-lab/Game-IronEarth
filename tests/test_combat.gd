@@ -179,11 +179,32 @@ func _ready():
 	caller._radio(Vector3(-10, 0, 10))
 	_check(near.state == Enemy.State.INVESTIGATE and near.last_known.is_equal_approx(Vector3(-10, 0, 10)) and far.state == Enemy.State.PATROL, "radio calls in the soldiers nearby")
 	await _clear_enemies()
+	# Nobody shoots through the ground: a target down a shaft is safe
+	var gunner := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(-20, 0, 10))
+	var below := c.global_position
+	c.global_position = Vector3(-20, -3.0, 14)
+	gunner._cooldown = 0.0
+	spawner.combat.ambush_remaining = 0.0
+	var shots_before := gunner.shots_fired
+	gunner._try_shoot(c)
+	_check(gunner.shots_fired == shots_before, "a soldier does not shoot at someone underground")
+	c.global_position = Vector3(-20, 0.1, 14)
+	gunner._cooldown = 0.0
+	gunner._try_shoot(c)
+	_check(gunner.shots_fired == shots_before + 1, "…but does shoot at them on the surface")
+	c.global_position = below
+	await _clear_enemies()
 	# Sniper: sees farther, aims slower, shoots rarely, holds still; rain cuts sight and hearing
 	var inf := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(-20, 0, 10))
 	var sniper := _spawn_static(Constants.EnemyType.SNIPER, Vector3(-20, 0, 14))
 	var day_sight := inf._sight_range(c)
 	_check(sniper._sight_range(c) > day_sight * 1.5, "a sniper sees much farther (%.0f vs %.0f m)" % [sniper._sight_range(c), day_sight])
+	_check(sniper.body_mesh._gun == Constants.WeaponType.MOSIN and inf.body_mesh._gun != Constants.WeaponType.MOSIN, "the sniper carries the long rifle")
+	var day_music := GameAudio.music_targets(false, false, false)
+	var night_music := GameAudio.music_targets(true, false, false)
+	var fight_music := GameAudio.music_targets(true, true, false)
+	_check(day_music["theme"] > -40.0 and day_music["night"] == -80.0 and night_music["night"] > -40.0 and night_music["theme"] == -80.0, "calm music: day theme by day, night theme at night")
+	_check(fight_music["tension"] > -40.0 and fight_music["night"] < night_music["night"] and GameAudio.music_targets(true, true, true)["tension"] == -80.0, "drums in a fight; silence once the game is over")
 	_check(sniper.data["aim"] > Enemy.AIM_DELAY and sniper.data["cooldown"] > Enemy.SHOT_COOLDOWN and sniper.data["damage"] >= 50, "slow aim, slow reload, heavy hit")
 	GameManager.difficulty = "hard"
 	_check(is_equal_approx(inf._sight_range(c), day_sight * 1.15), "hard: soldiers see 15%% farther")
@@ -243,6 +264,33 @@ func _ready():
 	_check(falling.global_position.y > 5.0 and falling.velocity.y >= -Enemy.CHUTE_FALL_SPEED - 0.01, "the chute slows the fall (y %.1f, vy %.1f)" % [falling.global_position.y, falling.velocity.y])
 	await _frames(600)
 	_check(spawner.enemies.all(func(e): return e.global_position.y < 1.0 and e._chute == null), "they land and the chutes go")
+	await _clear_enemies()
+	# Tank: rifles do 10 %, blasts full; it arrives on days 11 and 14; a mine kills what steps on it
+	var tank := _spawn_static(Constants.EnemyType.TANK, Vector3(-20, 0, 10), 300.0)
+	tank.take_damage(40.0)
+	_check(is_equal_approx(tank.hp, 300.0 - 4.0), "a rifle hit does 10%% to a tank (hp %.0f)" % tank.hp)
+	tank.take_damage(100.0, true)
+	_check(is_equal_approx(tank.hp, 300.0 - 4.0 - 100.0), "a blast goes through the armour")
+	_check(tank._tank != null and not tank.body_mesh.visible, "the tank is a vehicle model, not a soldier")
+	await _clear_enemies()
+	var arrived := []
+	EventBus.tank_arrived.connect(func(): arrived.append(true))
+	spawner.spawn_for_day(11)
+	_check(arrived.size() == 1 and spawner.enemies.any(func(e): return e.type == Constants.EnemyType.TANK), "a tank rolls in on day 11")
+	await _clear_enemies()
+	spawner.spawn_for_day(12)
+	_check(arrived.size() == 1, "none on day 12")
+	await _clear_enemies()
+	var mine_pos := Vector3(-30, 0, 20)
+	world.traps._spawn(Constants.TrapType.MINE, mine_pos)
+	var walker := _spawn_static(Constants.EnemyType.INFANTRY, mine_pos + Vector3(0.5, 0.1, 0), 30.0)
+	await _frames(5)
+	_check(walker.hp <= 0.0 and world.traps.traps.filter(func(t): return t.get_meta("type") == Constants.TrapType.MINE).is_empty(), "a mine kills the soldier who steps on it, once")
+	await _clear_enemies()
+	world.traps._spawn(Constants.TrapType.MINE, mine_pos)
+	var big := _spawn_static(Constants.EnemyType.TANK, mine_pos + Vector3(0.5, 0.1, 0), 300.0)
+	await _frames(5)
+	_check(big.hp < 300.0 - 100.0, "a mine hurts a tank badly (hp %.0f)" % big.hp)  # 250 − the blast falloff
 	await _clear_enemies()
 	combat.ambush_remaining = 0.0
 

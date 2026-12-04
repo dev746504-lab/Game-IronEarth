@@ -9,6 +9,7 @@ const PLACE_DISTANCE: float = 1.4   # in front of the player
 const TRIGGER_RADIUS: float = 1.0
 const BLEED_SECONDS: float = 4.0
 const TRIPWIRE_RADIUS: float = 3.5
+const MINE_RADIUS: float = 3.0
 
 var spawner: EnemySpawner
 var combat: CombatManager
@@ -40,17 +41,27 @@ func _spawn(type: int, pos: Vector3):
 	trap.position = pos
 	trap.set_meta("type", type)
 	var mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
+	var box: BoxMesh = BoxMesh.new()
 	var material := StandardMaterial3D.new()
-	if type == Constants.TrapType.PUNJI:
+	if type == Constants.TrapType.MINE:
+		var disc := CylinderMesh.new()  # a buried disc: just its top shows
+		disc.top_radius = 0.3
+		disc.bottom_radius = 0.3
+		disc.height = 0.06
+		material.albedo_color = Color(0.2, 0.22, 0.14)
+		disc.material = material
+		box = null
+		mesh.mesh = disc
+	elif type == Constants.TrapType.PUNJI:
 		box.size = Vector3(1.0, 0.04, 1.0)  # covered pit: a slightly darker patch
 		material.albedo_color = Color(0.22, 0.18, 0.12)
 	else:
 		box.size = Vector3(1.6, 0.03, 0.03)  # wire between two stakes
 		material.albedo_color = Color(0.5, 0.5, 0.45)
-	box.material = material
-	mesh.mesh = box
-	mesh.position.y = 0.03 if type == Constants.TrapType.PUNJI else 0.15
+	if box:
+		box.material = material
+		mesh.mesh = box
+	mesh.position.y = 0.03 if type != Constants.TrapType.TRIPWIRE else 0.15
 	trap.add_child(mesh)
 	add_child(trap)
 	traps.append(trap)
@@ -71,6 +82,8 @@ func _trigger(trap: Node3D, e: Enemy):
 	if type == Constants.TrapType.PUNJI:
 		e.apply_bleed(BLEED_SECONDS)
 		e.take_damage(data["damage"])
+	elif type == Constants.TrapType.MINE:
+		combat.explode(trap.position, data["damage"], MINE_RADIUS)
 	else:
 		combat.explode(trap.position, data["damage"], TRIPWIRE_RADIUS)
 	trap.queue_free()

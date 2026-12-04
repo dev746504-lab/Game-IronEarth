@@ -160,7 +160,7 @@ func _mouse_event(event: InputEvent) -> bool:
 			return true
 		return false
 	if event is InputEventMouseMotion:
-		var sens := MOUSE_SENSITIVITY * camera.fov / _base_fov
+		var sens := MOUSE_SENSITIVITY * float(GameManager.settings["mouse_sens"]) * camera.fov / _base_fov
 		_yaw -= event.relative.x * sens
 		_pitch = clampf(_pitch - event.relative.y * sens, -1.2, 0.5)
 	elif event is InputEventMouseButton:

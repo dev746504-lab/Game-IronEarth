@@ -144,6 +144,18 @@ def theme(rng):
     return out
 
 
+def night_theme(rng):
+    """32 s night loop: a deep drone, a few slow low notes far apart, a distant high note now and then."""
+    n = 32 * RATE
+    out = [0.0] * n
+    drone(out, [55.0, 82.4], 0.3)
+    for k, name in enumerate(["D3", "A3", "G3", "E3", "D3", "G3"]):
+        pluck(out, int((k * 5.0 + 1.0) * RATE), NOTES[name], 6.0, 0.4, 0.7)
+    for start in (9.0, 21.0, 28.0):
+        pluck(out, int(start * RATE), NOTES[rng.choice(["A4", "D5", "B4"])], 5.0, 0.18, 1.1)
+    return out
+
+
 def tension(rng):
     """16 s loop for fights and sweeps: a dissonant drone, a slow war-drum pulse, a few high notes."""
     n = 16 * RATE
@@ -245,6 +257,7 @@ if __name__ == "__main__":
     write("wind_loop.wav", wind(rng))
     write("music_theme.wav", theme(rng))
     write("music_tension.wav", tension(rng))
+    write("music_night.wav", night_theme(random.Random(23)))
     write("birds_loop.wav", birds(rng))
     write("rain_loop.wav", rain(random.Random(11)))  # own generator: the other files keep their sound
     write("gunshot_ak.wav", gunshot_ak(rng))

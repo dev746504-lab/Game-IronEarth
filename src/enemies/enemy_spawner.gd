@@ -12,6 +12,8 @@ const E_INF := Constants.EnemyType.INFANTRY
 const E_DOG := Constants.EnemyType.SCOUT_DOG
 const E_FLAME := Constants.EnemyType.FLAMETHROWER
 const E_SNIPER := Constants.EnemyType.SNIPER
+const E_TANK := Constants.EnemyType.TANK
+const TANK_DAYS: Array[int] = [11, 14]  # one tank rolls in at the edge
 # GDD escalation, trimmed for the 15-day MVP and mobile perf: the latest phase whose `from` ≤ day applies
 const ESCALATION: Array[Dictionary] = [
 	{ "from": 1, "types": [E_INF],                  "count": [4, 6], "phase": "Trinh sát" },
@@ -136,6 +138,9 @@ func spawn_for_day(day: int):
 	if _open_sides().is_empty(): return  # every stronghold is ours: nowhere for patrols to come from
 	var phase := phase_for_day(day)
 	var count := roundi(randi_range(phase["count"][0], phase["count"][1]) * float(Zones.current()["patrol_mult"]) * float(Difficulty.current()["enemies"]))
+	if day in TANK_DAYS and room_left() > 0:  # first, so a full field of patrols can't crowd it out
+		spawn(E_TANK, edge_point())
+		EventBus.tank_arrived.emit()
 	for i in mini(count, room_left()):
 		spawn(phase["types"].pick_random(), edge_point())
 

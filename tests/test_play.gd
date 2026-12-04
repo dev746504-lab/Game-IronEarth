@@ -297,6 +297,14 @@ func _ready():
 	var motion := InputEventMouseMotion.new()
 	motion.relative = Vector2(40, -20)
 	play._unhandled_input(motion)
+	var turned := yaw0 - play._yaw
+	GameManager.settings["mouse_sens"] = 2.0
+	play._yaw = yaw0
+	play._unhandled_input(motion)
+	_check(is_equal_approx(yaw0 - play._yaw, turned * 2.0), "the sensitivity setting scales the mouse look")
+	GameManager.settings["mouse_sens"] = 1.0
+	play._yaw = yaw0 - turned
+	play._pitch = pitch0 + 20 * PlayController.MOUSE_SENSITIVITY
 	_check(play._yaw < yaw0 and play._pitch > pitch0, "mouse motion turns right and looks up")
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT

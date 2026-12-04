@@ -77,7 +77,54 @@ func setup(p_type: int, p_spawner: EnemySpawner):
 	spawner = p_spawner
 	rng.randomize()
 	body_mesh.set_look("soldier", data["color"])  # uniform shade per enemy type
+	if type == Constants.EnemyType.SNIPER:
+		body_mesh.set_gun(Constants.WeaponType.MOSIN)  # the sniper's long scoped rifle
+	if data.get("vehicle", false):
+		_build_tank()
 	waypoint = pick_waypoint()
+
+var _tank: Node3D
+
+# A tank from boxes: hull, two tracks, turret and gun; the soldier body underneath is hidden
+func _build_tank():
+	body_mesh.visible = false
+	_tank = Node3D.new()
+	add_child(_tank)
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = data["color"]
+	paint.roughness = 0.9
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.1, 0.1, 0.09)
+	var parts := [
+		[Vector3(2.6, 0.9, 5.0), Vector3(0, 0.95, 0), paint],       # hull
+		[Vector3(0.7, 0.85, 5.4), Vector3(-1.55, 0.45, 0), dark],    # tracks
+		[Vector3(0.7, 0.85, 5.4), Vector3(1.55, 0.45, 0), dark],
+		[Vector3(1.9, 0.7, 2.2), Vector3(0, 1.75, -0.3), paint],     # turret
+	]
+	for part in parts:
+		var m := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = part[0]
+		box.material = part[2]
+		m.mesh = box
+		m.position = part[1]
+		_tank.add_child(m)
+	var gun := MeshInstance3D.new()
+	var barrel := CylinderMesh.new()
+	barrel.top_radius = 0.09
+	barrel.bottom_radius = 0.11
+	barrel.height = 3.4
+	barrel.material = dark
+	gun.mesh = barrel
+	gun.rotation.x = PI / 2
+	gun.position = Vector3(0, 1.8, 2.1)
+	_tank.add_child(gun)
+	var hull_shape := CollisionShape3D.new()  # shots and shoves hit the hull, not just the thin soldier capsule
+	var box_shape := BoxShape3D.new()
+	box_shape.size = Vector3(3.4, 1.9, 5.4)
+	hull_shape.shape = box_shape
+	hull_shape.position = Vector3(0, 0.95, 0)
+	add_child(hull_shape)
 
 func deploy_chute():
 	_chute = MeshInstance3D.new()
@@ -233,18 +280,20 @@ func _sight_range(player: GameCharacter) -> float:
 
 func _try_shoot(player: GameCharacter):
 	if spawner.combat.ambush_active: return  # GDD: 5 s before they return fire
+	if player.global_position.y < -1.5: return  # whoever dropped into a shaft is out of sight: no shooting through the ground
 	if _cooldown > 0.0 or global_position.distance_to(player.global_position) > data["range"]: return
 	_cooldown = data.get("cooldown", SHOT_COOLDOWN)
 	shots_fired += 1
 	body_mesh.play_action("rifle_fire")
-	Effects.muzzle_flash(get_parent(), global_position + Vector3(0, 1.3, 0) + global_transform.basis.z * 0.6)
-	Effects.sound(get_parent(), global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT_MOSIN if type == Constants.EnemyType.SNIPER else Effects.GUNSHOT, GameAudio.SURFACE_BUS, -2.0)
+	Effects.muzzle_flash(get_parent(), global_position + Vector3(0, 1.3 if not _tank else 1.8, 0) + global_transform.basis.z * (0.6 if not _tank else 3.6))
+	Effects.sound(get_parent(), global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT_MOSIN if data.get("hold", false) else Effects.GUNSHOT, GameAudio.SURFACE_BUS, -2.0)
 	var chance: float = data.get("accuracy", 0.5)
 	if player.crouching: chance *= 0.6
 	if spawner.is_night(): chance *= 0.75
 	chance *= 1.0 - 0.05 * player.stats.stealth
 	if rng.randf() < chance:
-		var cause := "Bị lửa thiêu" if type == Constants.EnemyType.FLAMETHROWER else "Trúng đạn"
+		var cause := "Bị lửa thiêu" if type == Constants.EnemyType.FLAMETHROWER else ("Trúng đạn pháo" if _tank else "Trúng đạn")
+		if _tank: Effects.explosion(get_parent(), player.global_position)
 		if player.is_player_controlled:
 			spawner.combat.damage_player(data["damage"], cause)
 		else:
@@ -326,8 +375,10 @@ func _back_to_patrol():
 	state = State.PATROL
 	waypoint = pick_waypoint()
 
-func take_damage(amount: float):
+# heavy = a blast or a trap: goes through armour (a tank takes only 10 % from rifles and spears)
+func take_damage(amount: float, heavy: bool = false):
 	if hp <= 0.0: return
+	if not heavy: amount *= 1.0 - float(data.get("armor", 0.0))
 	hp -= amount
 	if hp > 0.0:
 		body_mesh.flash()  # hit reaction
@@ -336,6 +387,8 @@ func take_damage(amount: float):
 	spawner.enemies.erase(self)
 	collision_layer = 0
 	body_mesh.die()
+	if _tank:
+		Effects.explosion(get_parent(), global_position)
 	EventBus.enemy_killed.emit(self)
 	get_tree().create_timer(4.0).timeout.connect(queue_free)
 

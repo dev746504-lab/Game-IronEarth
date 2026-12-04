@@ -69,7 +69,7 @@ const WEAPON_DATA: Dictionary = {
 }
 
 # Enemies
-enum EnemyType { INFANTRY, SCOUT_DOG, FLAMETHROWER, SNIPER }
+enum EnemyType { INFANTRY, SCOUT_DOG, FLAMETHROWER, SNIPER, TANK }
 
 const ENEMY_DATA: Dictionary = {
 	# speed in m/s, range = firing range in metres, detect_range in cells
@@ -79,14 +79,18 @@ const ENEMY_DATA: Dictionary = {
 	# Xạ thủ: sees far, takes 2 s to aim, one slow shot that usually hits, never moves while it fights
 	EnemyType.SNIPER:       { "hp": 25, "damage": 50, "speed": 1.2, "range": 70.0, "appear_day": 6, "name": "Xạ thủ bắn tỉa", "color": Color("#3d4a2c"),
 		"sight_mult": 1.8, "aim": 2.0, "cooldown": 4.0, "accuracy": 0.75, "hold": true },
+	# Xe tăng: rifles and spears do 10 %; grenades, mines and the tripwire grenade do full damage
+	EnemyType.TANK:         { "hp": 300, "damage": 40, "speed": 1.4, "range": 45.0, "appear_day": 11, "name": "Xe tăng", "color": Color("#4a5230"),
+		"aim": 1.5, "cooldown": 3.0, "accuracy": 0.6, "armor": 0.9, "vehicle": true, "hold": true },
 }
 
 # Traps
-enum TrapType { PUNJI, TRIPWIRE }
+enum TrapType { PUNJI, TRIPWIRE, MINE }
 
 const TRAP_DATA: Dictionary = {
 	TrapType.PUNJI:    { "damage": 30, "cost": {"bamboo": 10}, "detection": 0.1, "effect": "bleed", "name": "Hố chông" },
 	TrapType.TRIPWIRE: { "damage": 80, "cost": {"grenade": 1, "wire": 5}, "detection": 0.1, "name": "Bẫy lựu đạn" },
+	TrapType.MINE:     { "damage": 250, "cost": {"gunpowder": 4, "metal": 3}, "detection": 0.1, "name": "Mìn" },
 }
 
 # Resources (named ResourceType: `Resource` is a built-in Godot class)

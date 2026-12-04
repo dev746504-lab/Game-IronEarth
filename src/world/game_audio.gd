@@ -12,6 +12,7 @@ const WIND := "res://assets/audio/sfx/wind_loop.wav"
 const BIRDS := "res://assets/audio/sfx/birds_loop.wav"
 const RAIN := "res://assets/audio/sfx/rain_loop.wav"
 const THEME := "res://assets/audio/sfx/music_theme.wav"
+const NIGHT_THEME := "res://assets/audio/sfx/music_night.wav"
 const TENSION := "res://assets/audio/sfx/music_tension.wav"
 const PICKUP := "res://assets/audio/sfx/pickup.wav"
 const WHISTLE := "res://assets/audio/sfx/bomb_whistle.wav"
@@ -19,6 +20,7 @@ const STING_WIN := "res://assets/audio/sfx/sting_win.wav"
 const STING_LOSE := "res://assets/audio/sfx/sting_lose.wav"
 const THEME_DB: float = -16.0
 const TENSION_DB: float = -13.0
+const NIGHT_DB: float = -17.0
 const FADE_DB_PER_SEC: float = 18.0
 const OPEN_CUTOFF := 20000.0
 const MUFFLED_CUTOFF := 550.0
@@ -29,6 +31,7 @@ var _birds: AudioStreamPlayer
 var _rain: AudioStreamPlayer
 var _theme: AudioStreamPlayer
 var _tension: AudioStreamPlayer
+var _night_music: AudioStreamPlayer
 var _tense: bool = false
 var _tense_check: float = 0.0
 var _over: bool = false
@@ -45,6 +48,8 @@ func _ready():
 	_rain = _loop_player(RAIN)
 	_theme = _loop_player(THEME)
 	_tension = _loop_player(TENSION)
+	_night_music = _loop_player(NIGHT_THEME)
+	_night_music.bus = MUSIC_BUS
 	_theme.bus = MUSIC_BUS
 	_tension.bus = MUSIC_BUS
 	EventBus.bombing_started.connect(func(): play_ui(WHISTLE, -4.0))
@@ -85,12 +90,22 @@ func _process(delta: float):
 	if _tense_check <= 0.0:
 		_tense_check = 0.25
 		_tense = spawner != null and (spawner.sweep_active or spawner.enemies.any(func(e): return e.hp > 0.0 and e.state == Enemy.State.ATTACK))
-	# Music: the calm theme, or the drums while something is going on; both fade, none after the game ends
-	var theme_to := -80.0 if _over else (THEME_DB - 10.0 if _tense else THEME_DB)
-	var tension_to := TENSION_DB if _tense and not _over else -80.0
-	_theme.volume_db = move_toward(_theme.volume_db, theme_to, FADE_DB_PER_SEC * delta)
-	_tension.volume_db = move_toward(_tension.volume_db, tension_to, FADE_DB_PER_SEC * delta)
+	# Music: the calm theme by day, the night theme after dark, the drums while something is going on; all fade
+	var targets := music_targets(cycle.is_night, _tense, _over)
+	_theme.volume_db = move_toward(_theme.volume_db, targets["theme"], FADE_DB_PER_SEC * delta)
+	_night_music.volume_db = move_toward(_night_music.volume_db, targets["night"], FADE_DB_PER_SEC * delta)
+	_tension.volume_db = move_toward(_tension.volume_db, targets["tension"], FADE_DB_PER_SEC * delta)
 	_lowpass.cutoff_hz = lerpf(OPEN_CUTOFF, MUFFLED_CUTOFF, cycle.underground_blend)
+
+# Where each music track's volume is heading (dB); -80 = silent
+static func music_targets(night: bool, tense: bool, over: bool) -> Dictionary:
+	if over: return { "theme": -80.0, "night": -80.0, "tension": -80.0 }
+	var calm := THEME_DB - (10.0 if tense else 0.0)
+	return {
+		"theme": -80.0 if night else calm,
+		"night": NIGHT_DB - (10.0 if tense else 0.0) if night else -80.0,
+		"tension": TENSION_DB if tense else -80.0,
+	}
 
 func _loop_player(path: String) -> AudioStreamPlayer:
 	var stream: AudioStreamWAV = load(path)

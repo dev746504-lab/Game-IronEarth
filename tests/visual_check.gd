@@ -73,6 +73,16 @@ func _ready():
 	if "--nohud" in args:  # clean frame (menu background)
 		for layer in world.find_children("*", "CanvasLayer", true, false):
 			layer.visible = false
+	if "--tank" in args and world.play.is_active():  # a tank and a sniper ahead of the player
+		var ahead := Vector3(-sin(world.play._yaw), 0, -cos(world.play._yaw))
+		for e in world.spawner.enemies.duplicate():
+			e.queue_free()
+		var t: Enemy = world.spawner.spawn(Constants.EnemyType.TANK, world.play.character.global_position + ahead * 14.0 + Vector3(0, 0.1, 0))
+		t.ai_enabled = false
+		t.rotation.y = atan2(-ahead.x, -ahead.z)
+		var sn: Enemy = world.spawner.spawn(Constants.EnemyType.SNIPER, world.play.character.global_position + ahead * 9.0 + Vector3(4, 0.1, 0))
+		sn.ai_enabled = false
+		sn.rotation.y = atan2(-ahead.x, -ahead.z)
 	if "--rain" in args:
 		world.weather._day = 1
 		world.weather.set_raining(true)

@@ -146,7 +146,7 @@ func explode(pos: Vector3, damage: float, radius: float):
 	for e: Enemy in spawner.enemies.duplicate():
 		var d := e.global_position.distance_to(pos)
 		if d < radius:
-			e.take_damage(damage * (1.0 - 0.5 * d / radius))
+			e.take_damage(damage * (1.0 - 0.5 * d / radius), true)  # blasts go through armour
 	var player := spawner.get_player()
 	if player and player.global_position.distance_to(pos) < radius:
 		damage_player(damage * 0.5, "Lựu đạn")

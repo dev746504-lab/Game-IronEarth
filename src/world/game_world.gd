@@ -57,7 +57,7 @@ var dialogs: SquadDialogs  # the character picker and the jobs dialog
 const ICON_DIR := "res://assets/ui/icons/"
 const HUD_ICONS := { "FireButton": "fire", "CrouchButton": "crouch", "ClimbButton": "climb", "DigButton": "dig",
 	"LootButton": "loot", "LampButton": "lamp", "ExitButton": "command",
-	"PunjiButton": "punji", "TripwireButton": "tripwire", "WeaponButton": "sks", "AimButton": "scope", "RolesHudButton": "roles" }
+	"PunjiButton": "punji", "TripwireButton": "tripwire", "MineButton": "mine", "WeaponButton": "sks", "AimButton": "scope", "RolesHudButton": "roles" }
 const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponType.SKS: "sks", Constants.WeaponType.GRENADE: "grenade",
 	Constants.WeaponType.AK: "ak", Constants.WeaponType.MOSIN: "mosin" }
 
@@ -132,10 +132,12 @@ func _ready():
 		play.scoped = on)
 	$UI/PlayHud/PunjiButton.pressed.connect(func(): _place_trap(Constants.TrapType.PUNJI))
 	$UI/PlayHud/TripwireButton.pressed.connect(func(): _place_trap(Constants.TrapType.TRIPWIRE))
+	$UI/PlayHud/MineButton.pressed.connect(func(): _place_trap(Constants.TrapType.MINE))
 	EventBus.player_damaged.connect(func(amount: float): show_status("Trúng đạn! −%d máu" % amount))
 	EventBus.entrance_detected.connect(func(_cell): show_status("Chó phát hiện một cửa hầm!"))
 	EventBus.moonless_night.connect(func(): show_status("Đêm không trăng — địch nhìn kém hơn, nhưng đường cũng tối", 5.0))
 	EventBus.airdrop_started.connect(func(): show_status("Lính dù đang đổ xuống khu vực!", 5.0))
+	EventBus.tank_arrived.connect(func(): show_status("Xe tăng địch tiến vào! Súng trường gần như vô dụng — dùng mìn, lựu đạn hoặc bẫy lựu đạn", 7.0))
 	EventBus.sniper_aiming.connect(func(_s): show_status("Xạ thủ bắn tỉa đã thấy bạn — tìm chỗ nấp!", 4.0))
 	EventBus.weather_changed.connect(func(on: bool):
 		if on: survival.modify(Constants.Stat.WATER, Weather.RAIN_WATER)  # jars left out under the eaves
@@ -573,6 +575,7 @@ func _unhandled_key_input(event: InputEvent):
 		KEY_R: dialogs.show_roles()
 		KEY_T: _place_trap(Constants.TrapType.PUNJI)
 		KEY_Y: _place_trap(Constants.TrapType.TRIPWIRE)
+		KEY_N: _place_trap(Constants.TrapType.MINE)
 		KEY_L: $UI/PlayHud/LampButton.button_pressed = not $UI/PlayHud/LampButton.button_pressed
 
 func _set_hud_icons():

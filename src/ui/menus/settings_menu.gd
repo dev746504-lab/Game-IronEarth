@@ -5,7 +5,7 @@ extends Control
 # settings file. Opened from the main menu (world = null) or the pause menu (world = the running game:
 # quality, gun and — if nobody is committed yet — the character apply at once).
 
-const KEY_HELP := "C ngồi · E nhặt · Q đổi vũ khí · J / Enter bắn (giữ = liên thanh) · M bản đồ · R giao việc · T bẫy chông · Y bẫy lựu đạn · L đèn · WASD đi · Space leo · F đào · bấm chuột trái vào game để khóa chuột, rồi: chuột trái bắn · chuột phải ngắm · lăn chuột đổi vũ khí · Esc nhả chuột"
+const KEY_HELP := "C ngồi · E nhặt · Q đổi vũ khí · J / Enter bắn (giữ = liên thanh) · M bản đồ · R giao việc · T bẫy chông · Y bẫy lựu đạn · N mìn · L đèn · WASD đi · Space leo · F đào · bấm chuột trái vào game để khóa chuột, rồi: chuột trái bắn · chuột phải ngắm · lăn chuột đổi vũ khí · Esc nhả chuột"
 const QUALITIES := [["auto", "Tự động"], ["low", "Thấp"], ["medium", "Trung bình"], ["high", "Cao"]]
 const QUALITY_NOTES := {
 	"low": "Thấp: không bóng đổ, không cỏ, nửa độ phân giải — cho máy yếu",
@@ -53,6 +53,7 @@ func _build():
 	_label("Âm thanh", 26, Color(0.9, 0.82, 0.62))
 	_slider("Âm lượng chung", "volume")
 	_slider("Nhạc nền", "music")
+	_slider("Độ nhạy chuột", "mouse_sens", 0.3, 2.5)
 	var again := Button.new()
 	again.text = "Xem lại hướng dẫn ở ván mới" if GameManager.settings["tutorial_done"] else "Hướng dẫn sẽ hiện ở ván mới"
 	again.disabled = not GameManager.settings["tutorial_done"]
@@ -132,7 +133,7 @@ func _change(key: String, value):
 	_build.call_deferred()  # refresh the notes
 
 # A 0–100% slider: applies while dragging (no menu rebuild, which would drop the drag), saves on release
-func _slider(text: String, key: String):
+func _slider(text: String, key: String, min_value: float = 0.0, max_value: float = 1.0):
 	var row := _row()
 	var l := Label.new()
 	l.text = text
@@ -140,8 +141,8 @@ func _slider(text: String, key: String):
 	l.add_theme_font_size_override("font_size", 21)
 	row.add_child(l)
 	var s := HSlider.new()
-	s.min_value = 0.0
-	s.max_value = 1.0
+	s.min_value = min_value
+	s.max_value = max_value
 	s.step = 0.05
 	s.value = float(GameManager.settings[key])
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
