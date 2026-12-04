@@ -31,8 +31,9 @@ var detected_low_spec: bool = false  # what the hardware check said (the "Tự �
 #               shadows, no short-grass carpet; high = everything at full resolution
 #   character — squad id to play when nobody is committed yet ("" = choose at "Vào vai")
 #   gun       — the rifle carried (Constants.WeaponType value)
+#   volume    — master volume 0–1; music — the music's own level 0–1 (bus "Music", under the master)
 var zone_id: String = "cu_chi"  # battle zone of the current / next game (Zones.ZONES key)
-var settings: Dictionary = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false }
+var settings: Dictionary = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false, "volume": 1.0, "music": 1.0 }
 var settings_path: String = "user://settings.cfg"
 const RENDER_SCALE := { "low": 0.35, "medium": 0.8, "high": 1.0 }
 
@@ -63,13 +64,21 @@ func load_settings():
 		for key in settings:
 			settings[key] = cfg.get_value("settings", key, settings[key])
 	low_spec = quality() == "low"
+	apply_audio()
+
+# Volume sliders → the Master and Music buses
+func apply_audio():
+	var music := GameAudio.ensure_music_bus()
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(float(settings["volume"]), 0.0001)))
+	AudioServer.set_bus_volume_db(music, linear_to_db(maxf(float(settings["music"]), 0.0001)))
 
 # Tests: default settings in their own file, never the player's
 func use_test_settings():
 	zone_id = "cu_chi"
-	settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false }
+	settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false, "volume": 1.0, "music": 1.0 }
 	settings_path = "user://test_settings.cfg"
 	low_spec = quality() == "low"
+	apply_audio()
 
 func save_settings():
 	var cfg := ConfigFile.new()

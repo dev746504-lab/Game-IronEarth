@@ -6,6 +6,7 @@ extends Node
 # The player's own footsteps / shots stay on Master, unfiltered.
 
 const SURFACE_BUS := "Surface"
+const MUSIC_BUS := "Music"  # → Surface (muffled underground) → Master
 const CRICKETS := "res://assets/audio/sfx/crickets_loop.wav"
 const WIND := "res://assets/audio/sfx/wind_loop.wav"
 const BIRDS := "res://assets/audio/sfx/birds_loop.wav"
@@ -41,6 +42,8 @@ func _ready():
 	_birds = _loop_player(BIRDS)
 	_theme = _loop_player(THEME)
 	_tension = _loop_player(TENSION)
+	_theme.bus = MUSIC_BUS
+	_tension.bus = MUSIC_BUS
 	EventBus.bombing_started.connect(func(): play_ui(WHISTLE, -4.0))
 	EventBus.game_over.connect(func(won: bool):
 		_over = true
@@ -54,6 +57,16 @@ static func ensure_surface_bus() -> int:
 		AudioServer.set_bus_name(bus, SURFACE_BUS)
 		AudioServer.set_bus_send(bus, "Master")
 		AudioServer.add_bus_effect(bus, AudioEffectLowPassFilter.new())
+	return bus
+
+static func ensure_music_bus() -> int:
+	var bus := AudioServer.get_bus_index(MUSIC_BUS)
+	if bus == -1:
+		var surface := ensure_surface_bus()
+		AudioServer.add_bus()
+		bus = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(bus, MUSIC_BUS)
+		AudioServer.set_bus_send(bus, AudioServer.get_bus_name(surface))
 	return bus
 
 func _process(delta: float):

@@ -40,5 +40,21 @@ func _ready():
 	_check(done.size() == 1 and GameManager.settings["tutorial_done"], "finishing ends the tutorial for good")
 	GameManager.settings["tutorial_done"] = false
 	GameManager.save_settings()  # leave the test settings file clean
+	# Volume settings drive the buses; the menu has a slider for each
+	GameManager.settings["music"] = 0.5
+	GameManager.settings["volume"] = 0.0
+	GameManager.apply_audio()
+	var music_bus := AudioServer.get_bus_index(GameAudio.MUSIC_BUS)
+	_check(music_bus > 0 and absf(AudioServer.get_bus_volume_db(music_bus) - linear_to_db(0.5)) < 0.01, "music slider sets the Music bus")
+	_check(AudioServer.get_bus_volume_db(0) < -60.0, "volume 0 mutes the master")
+	_check(AudioServer.get_bus_send(music_bus) == GameAudio.SURFACE_BUS, "music goes through the Surface bus (muffled underground)")
+	GameManager.settings["music"] = 1.0
+	GameManager.settings["volume"] = 1.0
+	GameManager.apply_audio()
+	var menu := SettingsMenu.new()
+	add_child(menu)
+	menu.open()
+	_check(menu.find_children("*", "HSlider", true, false).size() == 2, "settings menu has two volume sliders")
+	GameManager.save_settings()
 	print("tutorial tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(1 if _failures else 0)

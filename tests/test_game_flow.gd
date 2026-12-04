@@ -117,7 +117,7 @@ func _ready():
 	GameManager.settings["gun"] = Constants.WeaponType.MOSIN
 	GameManager.save_settings()
 	_check(GameManager.low_spec, "low quality = low-spec path")
-	GameManager.settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS }
+	GameManager.use_test_settings()  # defaults again, then load what was saved
 	GameManager.load_settings()
 	_check(GameManager.settings["character"] == "chi_tu" and int(GameManager.settings["gun"]) == Constants.WeaponType.MOSIN, "settings saved and loaded")
 	GameManager.settings["quality"] = "high"

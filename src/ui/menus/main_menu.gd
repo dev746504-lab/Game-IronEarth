@@ -67,6 +67,7 @@ func _ready():
 	_music.stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_music.stream.loop_end = _music.stream.data.size() / 2
 	_music.volume_db = -12.0
+	_music.bus = GameAudio.MUSIC_BUS
 	add_child(_music)
 	visibility_changed.connect(func(): if is_visible_in_tree(): _music.play() else: _music.stop())
 	if is_visible_in_tree(): _music.play()

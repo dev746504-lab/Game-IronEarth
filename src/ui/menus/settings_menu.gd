@@ -25,6 +25,7 @@ func open():
 	visible = true
 
 func close():
+	GameManager.save_settings()  # keyboard changes to a slider don't end a drag
 	visible = false
 
 func _build():
@@ -46,6 +47,18 @@ func _build():
 	_box.add_theme_constant_override("separation", 12)
 	scroll.add_child(_box)
 	_label("Cài đặt", 44, Color(0.95, 0.85, 0.6))
+
+	# Sound
+	_label("Âm thanh", 26, Color(0.9, 0.82, 0.62))
+	_slider("Âm lượng chung", "volume")
+	_slider("Nhạc nền", "music")
+	var again := Button.new()
+	again.text = "Xem lại hướng dẫn ở ván mới" if GameManager.settings["tutorial_done"] else "Hướng dẫn sẽ hiện ở ván mới"
+	again.disabled = not GameManager.settings["tutorial_done"]
+	again.custom_minimum_size = Vector2(0, 52)
+	again.add_theme_font_size_override("font_size", 21)
+	again.pressed.connect(func(): _change("tutorial_done", false))
+	_box.add_child(again)
 
 	# Graphics
 	_label("Cấu hình đồ họa", 26, Color(0.9, 0.82, 0.62))
@@ -114,6 +127,33 @@ func _change(key: String, value):
 					for c in world.squad.characters:
 						if c.stats.id == value and c.is_alive: world.play_lock = c
 	_build.call_deferred()  # refresh the notes
+
+# A 0–100% slider: applies while dragging (no menu rebuild, which would drop the drag), saves on release
+func _slider(text: String, key: String):
+	var row := _row()
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size = Vector2(220, 0)
+	l.add_theme_font_size_override("font_size", 21)
+	row.add_child(l)
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 1.0
+	s.step = 0.05
+	s.value = float(GameManager.settings[key])
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.custom_minimum_size = Vector2(0, 52)
+	row.add_child(s)
+	var pct := Label.new()
+	pct.text = "%d%%" % roundi(s.value * 100)
+	pct.custom_minimum_size = Vector2(70, 0)
+	pct.add_theme_font_size_override("font_size", 21)
+	row.add_child(pct)
+	s.value_changed.connect(func(v: float):
+		GameManager.settings[key] = v
+		GameManager.apply_audio()
+		pct.text = "%d%%" % roundi(v * 100))
+	s.drag_ended.connect(func(_changed: bool): GameManager.save_settings())
 
 func _row() -> HBoxContainer:
 	var row := HBoxContainer.new()
