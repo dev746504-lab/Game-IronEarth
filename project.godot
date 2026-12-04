@@ -17,7 +17,7 @@ SaveManager="*res://src/autoload/save_manager.gd"
 
 [debug]
 
-file_logging/enable_file_logging=true
+file_logging/enable_file_logging=false
 
 [display]
 

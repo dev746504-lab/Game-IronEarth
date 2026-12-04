@@ -640,6 +640,7 @@ func _on_loot():
 		show_status(loot.collect(spot, play.character))
 
 var _last_dig_pct: int = -1
+var _icon_weapon: int = -1
 
 # Play HUD buttons show icons; the old label stays as the tooltip (desktop) and for screen readers
 func _set_hud_icons():
@@ -671,7 +672,9 @@ func _process(_delta: float):
 	play.character.body_mesh.set_gun(combat.gun)
 	$UI/PlayHud/AimButton.set_pressed_no_signal(play.scoped)
 	$UI/PlayHud/Crosshair.visible = play.scope_amount() < 0.5 or not play.scope_lens
-	weapon_button.icon = load(ICON_DIR + WEAPON_ICONS[combat.current_weapon()] + ".svg")
+	if combat.current_weapon() != _icon_weapon:  # only on change: no resource lookup every frame
+		_icon_weapon = combat.current_weapon()
+		weapon_button.icon = load(ICON_DIR + WEAPON_ICONS[_icon_weapon] + ".svg")
 	weapon_button.text = weapon_name.get_slice("(", 1).trim_suffix(")") if "(" in weapon_name else ""  # ammo count
 	var dig_pct := int(play.character.play_dig_fraction() * 100) if play.character.body_mesh.action == "dig" else -1
 	if dig_pct != _last_dig_pct and dig_pct >= 0:  # only on change: show_status makes a timer per call

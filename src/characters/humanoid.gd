@@ -29,6 +29,9 @@ const RUN_ABOVE: float = 1.7   # m/s: rifle_walk → rifle_run …
 const WALK_BELOW: float = 1.4  # … and back (gap = no flicker between the two)
 const BLEND: float = 0.2
 const STRIDE: float = 0.75  # metres between footstep sounds
+const LEAN_PER_TURN: float = 0.035  # body roll into a turn, per (rad/s × m/s)
+const MAX_LEAN: float = 0.14
+const ANIMATE_WITHIN: float = 90.0  # soldiers farther than this from the camera aren't drawn: don't pose them either
 
 var crouching: bool = false
 var crawling: bool = false  # prone crawl (Play mode, crouched in a tunnel)
@@ -61,6 +64,8 @@ var _hoe: Node3D
 var _hand_r: int = -1
 var _hand_l: int = -1
 var _rifle_length: float = 0.95
+var _last_yaw: float = 0.0
+var _lean: float = 0.0
 
 # model_id: ba_muoi / chi_tu / hai_lua / soldier_a / soldier_b (empty = pick by look)
 func set_look(look: String, _accent: Color, model_id: String = ""):
@@ -208,6 +213,14 @@ func _process(delta: float):
 	_last_pos = global_position
 	var speed := Vector2(_vel.x, _vel.z).length()
 	var climbing := absf(_vel.y) > 0.4 and absf(_vel.y) > speed
+	if _look == "soldier":
+		var cam := get_viewport().get_camera_3d()
+		_player.active = cam == null or cam.global_position.distance_to(global_position) < ANIMATE_WITHIN
+	var yaw := global_rotation.y
+	var turn := wrapf(yaw - _last_yaw, -PI, PI) / delta
+	_last_yaw = yaw
+	_lean = lerpf(_lean, 0.0 if _dead or crawling else clampf(-turn * speed * LEAN_PER_TURN, -MAX_LEAN, MAX_LEAN), minf(1.0, delta * 8.0))
+	_model.rotation.z = _lean
 	_aim_timer = maxf(0.0, _aim_timer - delta)
 	var aim := aiming or _aim_timer > 0.0
 	_update_props(aim)

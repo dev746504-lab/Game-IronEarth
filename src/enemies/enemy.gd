@@ -56,6 +56,15 @@ const SEARCH_SIGHT_FACTOR: float = 1.25
 const SEARCH_CONCEAL_FACTOR: float = 0.6  # instead of SurfaceCover's 0.35: they look into the bushes
 var _spot: float = 0.0   # 0 → 1 while someone stays in sight; ATTACK at 1
 var _stuck: float = 0.0  # no navmesh: walking into cover for a while → pick another way
+# Perception (raycasts per target) runs PERCEIVE_EVERY s, staggered, not every tick: 26 soldiers × 7 targets
+const PERCEIVE_EVERY: float = 0.1
+var _perceive_left: float = 0.0  # first look at once (before the first step turns it away)
+var _perceive_acc: float = 0.0
+# Tactics: a soldier who opens fire radios the ones nearby; under fire they shift sideways, not stand still
+const RADIO_RANGE: float = 30.0
+const STRAFE_SPEED_FACTOR: float = 0.6
+var _strafe_dir: float = 0.0
+var _strafe_left: float = 0.0
 
 @onready var body_mesh: Humanoid = $Body
 
@@ -76,7 +85,12 @@ func _physics_process(delta: float):
 		take_damage(BLEED_DPS * delta)
 		if hp <= 0.0: return
 	if not ai_enabled: return
-	_perceive(delta)
+	_perceive_acc += delta
+	_perceive_left -= delta
+	if _perceive_left <= 0.0:
+		_perceive_left = rng.randf_range(0.8, 1.2) * PERCEIVE_EVERY  # jitter: soldiers spawned together drift apart
+		_perceive(_perceive_acc)
+		_perceive_acc = 0.0
 	var target := global_position
 	body_mesh.aiming = state == State.ATTACK
 	match state:
@@ -100,7 +114,8 @@ func _physics_process(delta: float):
 			if is_instance_valid(foe) and foe.is_alive:
 				_face(foe.global_position - global_position)
 				_try_shoot(foe)
-	_move_towards(target, data["speed"], delta)
+				target = _strafe_target(delta)
+	_move_towards(target, data["speed"] * (STRAFE_SPEED_FACTOR if state == State.ATTACK else 1.0), delta)
 	if type == Constants.EnemyType.SCOUT_DOG:
 		_sniff(delta)
 	if global_position.y < -0.6:
@@ -129,6 +144,8 @@ func _perceive(delta: float):
 			_cooldown = maxf(_cooldown, AIM_DELAY)
 		foe = seen
 		_unseen_time = 0.0
+		if state != State.ATTACK:
+			_radio(seen.global_position)
 		state = State.ATTACK
 		return
 	_spot = maxf(0.0, _spot - delta * 0.5)
@@ -139,6 +156,21 @@ func _perceive(delta: float):
 	var player := spawner.get_player()
 	if player and state != State.ATTACK and global_position.distance_to(player.global_position) < spawner.hearing_radius():
 		hear(player.global_position)
+
+# "Contact!": soldiers in earshot of the radio come to that spot (they still have to see for themselves)
+func _radio(pos: Vector3):
+	for e in spawner.enemies:
+		if e != self and e.hp > 0.0 and e.state == State.PATROL and e.global_position.distance_to(global_position) < RADIO_RANGE:
+			e.hear(pos)
+
+# In a firefight: a few steps left or right every couple of seconds (a moving target, and a way around cover)
+func _strafe_target(delta: float) -> Vector3:
+	_strafe_left -= delta
+	if _strafe_left <= 0.0:
+		_strafe_left = rng.randf_range(1.2, 2.5)
+		_strafe_dir = [-1.0, 0.0, 1.0][rng.randi() % 3]
+	var side := global_transform.basis.x * _strafe_dir
+	return global_position + side * 2.0 if _strafe_dir != 0.0 else global_position
 
 # Something worth checking at `pos` (noise, gunshot nearby)
 func hear(pos: Vector3):
@@ -198,7 +230,9 @@ func _move_towards(target: Vector3, speed: float, delta: float):
 	if to.length() > 0.5:
 		var dir := to.normalized()
 		if _hole_ahead(dir):
-			if state == State.PATROL and not route.is_empty():
+			if state == State.ATTACK:
+				_strafe_dir = -_strafe_dir  # sidestep the other way, keep fighting
+			elif state == State.PATROL and not route.is_empty():
 				_next_route_point()  # don't walk into the tunnels: on to the next point
 			else:
 				_back_to_patrol()  # lost the trail at a hole
@@ -214,7 +248,9 @@ func _move_towards(target: Vector3, speed: float, delta: float):
 	_stuck = _stuck + delta if move.length() > 0.1 and Vector2(real.x, real.z).length() < speed * 0.3 else 0.0
 	if _stuck > 1.5:
 		_stuck = 0.0
-		if state == State.PATROL and not route.is_empty():
+		if state == State.ATTACK:
+			_strafe_dir = -_strafe_dir
+		elif state == State.PATROL and not route.is_empty():
 			_next_route_point()
 		else:
 			_back_to_patrol()

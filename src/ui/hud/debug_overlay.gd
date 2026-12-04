@@ -6,10 +6,13 @@ extends CanvasLayer
 var _label: Label
 
 func _ready():
-	layer = 50
+	layer = 0  # under the UI layer: the big map and menus cover it
 	_label = Label.new()
-	_label.position = Vector2(290, 52)  # under the resource line, clear of the mini map
-	_label.add_theme_font_size_override("font_size", 16)
+	_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	_label.offset_left = 16  # bottom-left corner, under the joystick area: no buttons there
+	_label.offset_top = -24
+	_label.add_theme_font_size_override("font_size", 13)
+	_label.modulate = Color(1, 1, 1, 0.6)
 	_label.add_theme_constant_override("outline_size", 4)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)

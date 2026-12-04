@@ -9,7 +9,7 @@ var zone_panel: Control
 signal new_game_pressed
 signal continue_pressed
 
-const BACKGROUND := "res://assets/textures/polyhaven/red_laterite_soil_stones/red_laterite_soil_stones_diff_1k.jpg"
+const BACKGROUND := "res://assets/ui/menu_bg.jpg"  # an in-game frame: two guerrillas against the evening sun
 
 var continue_button: Button
 var memorial_panel: Control
@@ -19,22 +19,38 @@ func _ready():
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg := TextureRect.new()
 	bg.texture = load(BACKGROUND)
-	bg.stretch_mode = TextureRect.STRETCH_TILE
-	bg.modulate = Color(0.28, 0.22, 0.18)  # dark earth
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
+	var shade := TextureRect.new()  # dark on the left, where the menu sits; the scene shows on the right
+	var grad := GradientTexture2D.new()
+	grad.gradient = Gradient.new()
+	grad.gradient.set_color(0, Color(0.03, 0.02, 0.01, 0.92))
+	grad.gradient.set_color(1, Color(0.03, 0.02, 0.01, 0.0))
+	grad.gradient.set_offset(0, 0.3)
+	grad.fill_to = Vector2(1, 0)
+	shade.texture = grad
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(shade)
 
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.custom_minimum_size = Vector2(520, 0)
-	box.position = Vector2(-260, -250)
-	box.add_theme_constant_override("separation", 16)
+	box.anchor_top = 0.5
+	box.anchor_bottom = 0.5
+	box.offset_left = 96
+	box.offset_top = -280
+	box.offset_right = 96 + 420
+	box.offset_bottom = 280
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 12)
 	add_child(box)
 	box.add_child(_label("Địa Đạo", 84, Color(0.95, 0.82, 0.55)))
 	box.add_child(_label("Iron Earth", 34, Color(0.85, 0.8, 0.7)))
-	box.add_child(_label("Một tổ du kích. Một mạng địa đạo. %d ngày càn quét." % Constants.MAX_DAYS_MVP, 20, Color(0.75, 0.72, 0.66)))
+	box.add_child(_label("Một tổ du kích. Một mạng địa đạo. %d ngày càn quét." % Constants.MAX_DAYS_MVP, 18, Color(0.75, 0.72, 0.66)))
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 24)
+	spacer.custom_minimum_size = Vector2(0, 14)
 	box.add_child(spacer)
 	box.add_child(_button("Chơi mới", show_zones))
 	continue_button = _button("Tiếp tục", continue_pressed.emit)

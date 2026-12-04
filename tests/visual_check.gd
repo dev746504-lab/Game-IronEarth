@@ -70,6 +70,9 @@ func _ready():
 		world._on_play_pressed()
 	if "--roles" in args:
 		world._show_roles()
+	if "--nohud" in args:  # clean frame (menu background)
+		for layer in world.find_children("*", "CanvasLayer", true, false):
+			layer.visible = false
 	if "--settings" in args:
 		world.settings_menu.open()
 	# 2nd arg "play-combat": surface view east with three soldiers ahead, a punji trap and an explosion

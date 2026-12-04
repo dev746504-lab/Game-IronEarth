@@ -57,6 +57,8 @@ var _shaft_blend: float = 0.0
 
 var _yaw: float = 0.0
 var _pitch: float = -0.3
+var _recoil: float = 0.0  # muzzle climb after a shot (radians), eases back
+const RECOIL_RETURN: float = 6.0
 var _joy_index: int = -1
 var _joy_origin: Vector2 = Vector2.ZERO
 var _joy_vector: Vector2 = Vector2.ZERO
@@ -181,7 +183,11 @@ func _process(delta: float):
 	_follow(delta)
 	_update_noise_and_exposure(delta)
 
+func kick(amount: float):
+	_recoil = minf(_recoil + amount, 0.15)
+
 func _follow(delta: float):
+	_recoil = lerpf(_recoil, 0.0, minf(1.0, delta * RECOIL_RETURN))
 	var under := clampf(-character.global_position.y / UNDERGROUND_DEPTH_FOR_DARK, 0.0, 1.0)
 	_crawl_blend = move_toward(_crawl_blend, 1.0 if character.body_mesh.crawling else 0.0, delta * SHAFT_BLEND_SPEED)
 	var kc := smoothstep(0.0, 1.0, _crawl_blend)
@@ -192,7 +198,7 @@ func _follow(delta: float):
 	var in_shaft := character.is_mantling() or (character.climb_held and character.can_climb())
 	_shaft_blend = move_toward(_shaft_blend, 1.0 if in_shaft else 0.0, delta * SHAFT_BLEND_SPEED)
 	var k := smoothstep(0.0, 1.0, _shaft_blend)
-	var pitch := _pitch + CRAWL_PITCH_OFFSET * kc
+	var pitch := _pitch + CRAWL_PITCH_OFFSET * kc + _recoil
 	spring_arm.rotation.x = lerpf(pitch, minf(pitch, SHAFT_PITCH), k)
 	spring_arm.spring_length = lerpf(lerpf(lerpf(ARM_SURFACE, ARM_TUNNEL, under), CRAWL_ARM, kc), SHAFT_ARM, k)
 	camera.h_offset = _clear_offset(lerpf(lerpf(lerpf(OFFSET_SURFACE, OFFSET_TUNNEL, under), CRAWL_OFFSET, kc), 0.0, k))

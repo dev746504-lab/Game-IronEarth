@@ -32,6 +32,8 @@ func _set_time(t: float):
 
 # Point on the crosshair ray `dist` metres out (camera must have settled)
 func _crosshair_point(dist: float) -> Vector3:
+	play._recoil = 0.0  # let the last shot's kick settle, or the aim drifts off the target placed here
+	play._follow(0.0)
 	var cam := play.camera
 	var centre := cam.get_viewport().get_visible_rect().size / 2.0
 	return cam.project_ray_origin(centre) + cam.project_ray_normal(centre) * dist
@@ -95,7 +97,7 @@ func _ready():
 	var shooter := spawner.spawn(Constants.EnemyType.INFANTRY, P + Vector3(0, 0, -8))
 	shooter.rotation.y = 0.0  # faces +Z = the player
 	await _frames(150)
-	_check(shooter.state == Enemy.State.ATTACK, "enemy spotted the player")
+	_check(shooter.state == Enemy.State.ATTACK, "enemy spotted the player (state %d spot %.2f pos %s P %s)" % [shooter.state, shooter._spot, shooter.global_position, P])
 	_check(shooter.shots_fired == 0, "no return fire during the ambush window")
 	while combat.ambush_active:
 		await _frames(10)
@@ -111,7 +113,7 @@ func _ready():
 	await _frames(20)
 	_check(watcher.state != Enemy.State.ATTACK, "not spotted at once at 20 m")
 	await _frames(200)
-	_check(watcher.state == Enemy.State.ATTACK and watcher.shots_fired == 0 or watcher._cooldown > 0.0, "spotted after a moment, rifle comes up first")
+	_check(watcher.state == Enemy.State.ATTACK and watcher.shots_fired == 0 or watcher._cooldown > 0.0, "spotted after a moment, rifle comes up first (state %d shots %d cd %.2f)" % [watcher.state, watcher.shots_fired, watcher._cooldown])
 	var open_sight := watcher._sight_range(c)
 	var y_before := c.global_position.y
 	c.global_position.y = -1.0
@@ -166,6 +168,13 @@ func _ready():
 	await _frames(2)
 	_check(killed.size() == 1 and spawner.enemies.is_empty(), "enemy killed and removed")
 	_check(survival.stats[Constants.Stat.MORALE] >= morale + 15.0 - 0.01 or survival.stats[Constants.Stat.MORALE] == 100.0, "kill raises morale")
+	# Radio: the one who makes contact calls in those within RADIO_RANGE, not the far ones
+	var caller := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(-20, 0, 10))
+	var near := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(-20, 0, 30))
+	var far := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(-20, 0, 10 + Enemy.RADIO_RANGE + 10))
+	caller._radio(Vector3(-10, 0, 10))
+	_check(near.state == Enemy.State.INVESTIGATE and near.last_known.is_equal_approx(Vector3(-10, 0, 10)) and far.state == Enemy.State.PATROL, "radio calls in the soldiers nearby")
+	await _clear_enemies()
 	combat.ambush_remaining = 0.0
 
 	# 4. Spear: silent, in front, 2× when unseen; no exposure
@@ -289,13 +298,14 @@ func _ready():
 			if foe.hp < 400.0: break
 		_check(foe.hp < 400.0, "the guard shoots an enemy coming close (hp %.0f)" % foe.hp)
 	# An allied cell's guard shoots from its own supply, not the squad's ammo
+	await _clear_enemies()  # else our guard keeps shooting the last foe, on the squad's ammo
 	var ally_guard: GameCharacter = world.allies.characters[0]
 	ally_guard.global_position = Vector3(4, 0.1, 4)
 	world.squad_ai._st[ally_guard] = { "mode": "surface", "home": false, "rest": 0.0, "goal": Vector3(4, 0, 4), "wait": 0.0, "cooldown": 0.0, "repath": 0.0, "stuck": 0.0, "side": 0.0 }
 	ally_guard.current_task = SquadAI.TASK
 	var ammo_before: float = survival.stats[Constants.Stat.AMMO]
 	var ally_foe := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(4, 0.1, 14), 400.0)
-	for i in 48:
+	for i in 96:  # ~2 s per shot, half miss: give it time
 		await _frames(10)
 		if ally_foe.hp < 400.0: break
 	_check(ally_foe.hp < 400.0 and survival.stats[Constants.Stat.AMMO] >= ammo_before - 2.0, "an ally fights with its own ammo (hp %.0f)" % ally_foe.hp)

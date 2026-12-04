@@ -43,11 +43,11 @@ glow_intensity = 0.4
 glow_bloom = 0.05
 fog_enabled = true
 fog_light_color = Color(0.7, 0.68, 0.6, 1)
-fog_sun_scatter = 0.2
+fog_sun_scatter = 0.35
 fog_density = 0.003
 adjustment_enabled = true
-adjustment_contrast = 1.08
-adjustment_saturation = 0.9
+adjustment_contrast = 1.12
+adjustment_saturation = 1.08
 
 [node name="GameWorld" type="Node3D"]
 script = ExtResource("1_world")
@@ -266,17 +266,15 @@ disabled = true
 text = "Đi kiếm ăn"
 
 [node name="StatusLabel" type="Label" parent="UI"]
-anchors_preset = 7
+anchors_preset = 5
 anchor_left = 0.5
-anchor_top = 1.0
 anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -300.0
-offset_top = -150.0
-offset_right = 300.0
-offset_bottom = -110.0
+offset_left = -280.0
+offset_top = 58.0
+offset_right = 280.0
+offset_bottom = 98.0
 grow_horizontal = 2
-grow_vertical = 0
+autowrap_mode = 3
 theme_override_font_sizes/font_size = 22
 theme_override_constants/outline_size = 6
 horizontal_alignment = 1

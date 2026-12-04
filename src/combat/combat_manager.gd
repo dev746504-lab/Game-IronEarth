@@ -114,6 +114,7 @@ func _shoot(c: GameCharacter, data: Dictionary, mult: float):
 	var hit := c.get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty() and hit["collider"] is Enemy:
 		hit["collider"].take_damage(data["damage"] * mult)
+	play.kick(data.get("recoil", 0.02))
 
 func _melee(c: GameCharacter, data: Dictionary, mult: float):
 	c.body_mesh.play_action("stab")

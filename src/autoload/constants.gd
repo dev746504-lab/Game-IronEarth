@@ -62,10 +62,10 @@ const WEAPON_DATA: Dictionary = {
 	# interval = seconds between shots; spread = radians of random aim error (×0.35 when aiming);
 	# zoom_fov / scope = what the "Ngắm" button gives (scope = the black-ringed lens overlay)
 	WeaponType.SPEAR:   { "damage": 15, "range": 2.2, "ammo_cost": 0, "noise": 0, "name": "Giáo tre", "interval": 0.6 },
-	WeaponType.SKS:     { "damage": 40, "range": 45.0, "ammo_cost": 1, "noise": 60, "name": "SKS", "interval": 0.35, "spread": 0.012, "zoom_fov": 22.0, "scope": true },
+	WeaponType.SKS:     { "damage": 40, "range": 45.0, "ammo_cost": 1, "noise": 60, "name": "SKS", "interval": 0.35, "spread": 0.012, "recoil": 0.025, "zoom_fov": 22.0, "scope": true },
 	WeaponType.GRENADE: { "damage": 80, "range": 16.0, "ammo_cost": 1, "noise": 90, "name": "Lựu đạn", "aoe": 4.0, "interval": 1.2 },
-	WeaponType.AK:      { "damage": 30, "range": 40.0, "ammo_cost": 1, "noise": 70, "name": "AK-47", "interval": 0.11, "spread": 0.035, "auto": true, "zoom_fov": 45.0, "scope": false },
-	WeaponType.MOSIN:   { "damage": 100, "range": 90.0, "ammo_cost": 1, "noise": 75, "name": "Mosin bắn tỉa", "interval": 1.5, "spread": 0.0, "zoom_fov": 9.0, "scope": true },
+	WeaponType.AK:      { "damage": 30, "range": 40.0, "ammo_cost": 1, "noise": 70, "name": "AK-47", "interval": 0.11, "spread": 0.035, "recoil": 0.015, "auto": true, "zoom_fov": 45.0, "scope": false },
+	WeaponType.MOSIN:   { "damage": 100, "range": 90.0, "ammo_cost": 1, "noise": 75, "name": "Mosin bắn tỉa", "interval": 1.5, "spread": 0.0, "recoil": 0.06, "zoom_fov": 9.0, "scope": true },
 }
 
 # Enemies

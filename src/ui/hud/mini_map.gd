@@ -23,6 +23,8 @@ var world: Node  # GameWorld (no class_name): play, squad, spawner, world_grid
 var expanded: bool = false
 var _tunnels: Array[Vector2i] = []   # grid columns with a tunnel at any depth
 var _dirty: bool = true
+const REDRAW_EVERY: float = 0.1  # 10 Hz is plenty for dots; redrawing every frame cost a few ms on the phone
+var _redraw_left: float = 0.0
 
 func _ready():
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -47,9 +49,12 @@ func _gui_input(event: InputEvent):
 		_layout()
 		accept_event()
 
-func _process(_delta: float):
+func _process(delta: float):
 	if is_visible_in_tree():
-		queue_redraw()
+		_redraw_left -= delta
+		if _redraw_left <= 0.0:
+			_redraw_left = REDRAW_EVERY
+			queue_redraw()
 	elif expanded:  # left Play mode with the big map open
 		expanded = false
 		_layout()
@@ -82,6 +87,7 @@ func _draw_small():
 	var to_map := func(x: float, z: float) -> Vector2: return SMALL.size / 2 + (Vector2(x, z) - Vector2(me.x, me.z)) * k
 	draw_rect(area, C_BG)
 	_draw_ground(to_map, k, area)
+	_draw_camps(to_map, k, area, 6.0)
 	_draw_supplies(to_map, area, 2.0)
 	_draw_people(to_map, area, 3.5)
 	draw_rect(area, Color(1, 1, 1, 0.5), false, 2.0)
@@ -99,13 +105,7 @@ func _draw_big():
 	var to_map := func(x: float, z: float) -> Vector2: return origin + (Vector2(x, z) - WORLD.position) * k
 	draw_rect(area, C_BG)
 	_draw_ground(to_map, k, area)
-	for i in EnemyCamps.CAMPS.size():  # taken ones: their ground is ours
-		var at: Vector2 = to_map.call(EnemyCamps.CAMPS[i]["pos"].x, EnemyCamps.CAMPS[i]["pos"].z)
-		if world.camps.captured[i]:
-			draw_circle(at, EnemyCamps.ZONE_RADIUS * k, Color(C_ALLY, 0.18))
-			_our_camp(at, 11.0)
-		else:
-			_stronghold(at, 11.0)
+	_draw_camps(to_map, k, area, 11.0)
 	# Whose tunnels are whose
 	var cs := Constants.CELL_SIZE
 	var main_at: Vector2 = to_map.call(Constants.GRID_WIDTH / 2 * cs, Constants.GRID_LENGTH / 2 * cs)
@@ -136,6 +136,16 @@ func _draw_ground(to_map: Callable, k: float, clip: Rect2):
 		if clip.has_point(p):
 			draw_arc(p, maxf(3.0, cs * k * 0.6), 0, TAU, 16, C_ENTRANCE, 2.0)
 
+func _draw_camps(to_map: Callable, k: float, clip: Rect2, r: float):
+	for i in EnemyCamps.CAMPS.size():  # taken ones: their ground is ours
+		var at: Vector2 = to_map.call(EnemyCamps.CAMPS[i]["pos"].x, EnemyCamps.CAMPS[i]["pos"].z)
+		if not clip.grow(-r).has_point(at): continue
+		if world.camps.captured[i]:
+			if expanded: draw_circle(at, EnemyCamps.ZONE_RADIUS * k, Color(C_ALLY, 0.18))
+			_our_camp(at, r)
+		else:
+			_stronghold(at, r)
+
 func _draw_supplies(to_map: Callable, clip: Rect2, r: float):
 	for s in world.loot.spots:
 		var p: Vector2 = to_map.call(s.position.x, s.position.z)
@@ -154,6 +164,12 @@ func _draw_people(to_map: Callable, clip: Rect2, r: float):
 		if clip.has_point(p): _dot(p, r, C_ALLY)
 	var p: Vector2 = to_map.call(me.global_position.x, me.global_position.z)
 	var yaw: float = world.play._yaw
+	var half: float = deg_to_rad(world.play.camera.fov) * 0.5  # what the camera sees, as a fading wedge
+	var reach := r * 9.0
+	var cone := PackedVector2Array([p])
+	for a in [-half, 0.0, half]:
+		cone.append(p + Vector2(-sin(yaw + a), -cos(yaw + a)) * reach)
+	draw_colored_polygon(cone, Color(C_ME, 0.18))
 	_arrow(p, Vector2(-sin(yaw), -cos(yaw)), r * 2.2)
 
 func _rect(r: Rect2, color: Color, clip: Rect2):
