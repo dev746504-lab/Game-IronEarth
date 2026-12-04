@@ -286,5 +286,48 @@ func _ready():
 	_check(not world.play.lamp_on, "L switches the lamp off (it starts on)")
 	await key.call(KEY_L)
 
+	# Mouse play: (the real capture needs a window, so switch mouse_look on directly)
+	var fires := []
+	play.fire_changed.connect(func(down): fires.append(down))
+	var scrolls := []
+	play.weapon_scrolled.connect(func(): scrolls.append(true))
+	play.mouse_look = true
+	var yaw0 := play._yaw
+	var pitch0 := play._pitch
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(40, -20)
+	play._unhandled_input(motion)
+	_check(play._yaw < yaw0 and play._pitch > pitch0, "mouse motion turns right and looks up")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	play._unhandled_input(click)
+	click.pressed = false
+	play._unhandled_input(click)
+	_check(fires == [true, false], "left button fires, release stops")
+	var rclick := InputEventMouseButton.new()
+	rclick.button_index = MOUSE_BUTTON_RIGHT
+	rclick.pressed = true
+	var scoped_before := play.scoped
+	play._unhandled_input(rclick)
+	_check(play.scoped != scoped_before, "right button scopes")
+	play.scoped = false
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	play._unhandled_input(wheel)
+	_check(scrolls.size() == 1, "the wheel switches weapon")
+	var touch := InputEventScreenTouch.new()
+	touch.position = Vector2(900, 300)
+	touch.pressed = true
+	touch.index = 5
+	play._unhandled_input(touch)
+	_check(play._look_index != 5, "emulated touch is ignored while the mouse is captured")
+	var esc := InputEventKey.new()
+	esc.physical_keycode = KEY_ESCAPE
+	esc.pressed = true
+	play._unhandled_input(esc)
+	_check(not play.mouse_look, "Esc lets go of the mouse")
+
 	print("play tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)

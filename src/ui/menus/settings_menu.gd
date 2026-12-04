@@ -5,7 +5,7 @@ extends Control
 # settings file. Opened from the main menu (world = null) or the pause menu (world = the running game:
 # quality, gun and — if nobody is committed yet — the character apply at once).
 
-const KEY_HELP := "C ngồi · E nhặt · Q đổi vũ khí · J / Enter bắn (giữ = liên thanh) · M bản đồ · R giao việc · T bẫy chông · Y bẫy lựu đạn · L đèn · WASD đi · Space leo · F đào · chuột phải ngắm"
+const KEY_HELP := "C ngồi · E nhặt · Q đổi vũ khí · J / Enter bắn (giữ = liên thanh) · M bản đồ · R giao việc · T bẫy chông · Y bẫy lựu đạn · L đèn · WASD đi · Space leo · F đào · bấm chuột trái vào game để khóa chuột, rồi: chuột trái bắn · chuột phải ngắm · lăn chuột đổi vũ khí · Esc nhả chuột"
 const QUALITIES := [["auto", "Tự động"], ["low", "Thấp"], ["medium", "Trung bình"], ["high", "Cao"]]
 const QUALITY_NOTES := {
 	"low": "Thấp: không bóng đổ, không cỏ, nửa độ phân giải — cho máy yếu",

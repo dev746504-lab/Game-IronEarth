@@ -91,6 +91,28 @@ func show_zones():
 	box.add_theme_constant_override("separation", 12)
 	zone_panel.add_child(box)
 	box.add_child(_label("Chọn đặc khu", 42, Color(0.95, 0.82, 0.55)))
+	var level_row := HBoxContainer.new()  # Dễ / Thường / Khó
+	level_row.add_theme_constant_override("separation", 10)
+	box.add_child(level_row)
+	var level_label := Label.new()
+	level_label.text = "Độ khó:"
+	level_label.add_theme_font_size_override("font_size", 24)
+	level_row.add_child(level_label)
+	var level_group := ButtonGroup.new()
+	for key in Difficulty.ORDER:
+		var lb := Button.new()
+		lb.text = Difficulty.LEVELS[key]["name"]
+		lb.toggle_mode = true
+		lb.button_group = level_group
+		lb.button_pressed = GameManager.difficulty == key
+		lb.custom_minimum_size = Vector2(150, 52)
+		lb.add_theme_font_size_override("font_size", 22)
+		lb.toggled.connect(func(on: bool): if on: GameManager.difficulty = key)
+		level_row.add_child(lb)
+	var level_note := Label.new()
+	level_note.text = "Dễ: ít lính, đỡ khát đói · Khó: nhiều lính, địch thấy xa hơn, điểm ×1,5"
+	level_note.add_theme_font_size_override("font_size", 16)
+	level_row.add_child(level_note)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 14)

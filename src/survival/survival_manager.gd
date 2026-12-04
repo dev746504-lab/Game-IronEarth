@@ -67,8 +67,9 @@ func modify(stat: int, amount: float):
 
 func _on_day_changed(_day: int):
 	var alive := squad.get_alive_characters().size()
-	modify(Constants.Stat.FOOD, Constants.STAT_DRAIN[Constants.Stat.FOOD] * alive)
-	modify(Constants.Stat.WATER, Constants.STAT_DRAIN[Constants.Stat.WATER] * alive)
+	var drain: float = Difficulty.current()["drain"]
+	modify(Constants.Stat.FOOD, Constants.STAT_DRAIN[Constants.Stat.FOOD] * alive * drain)
+	modify(Constants.Stat.WATER, Constants.STAT_DRAIN[Constants.Stat.WATER] * alive * drain)
 	var morale: float = Constants.STAT_DRAIN[Constants.Stat.MORALE]
 	if rooms.count_rooms(Constants.RoomType.SLEEPING) > 0:
 		morale += SLEEPING_MORALE_PER_NIGHT

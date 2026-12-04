@@ -134,6 +134,16 @@ Remaining folders from the 2D structure are reused as-is (`characters/`, `enemie
 | N4 ✅ | **Profile** | `tests/profile.gd` (day-8 sweep, 26 soldiers, headless, best of 4 blocks): all script work costs about 3 ms a frame on the desktop, no hotspot (enemy AI, squad AI, mini map, animation each well under 1 ms). So the phone's cost is the rendering (~400 draw calls, ~600 k triangles), which headless can't measure; nothing changed |
 | N5 ✅ | **Tidy** | The character picker and the jobs dialog moved out of `game_world.gd` into `src/ui/menus/squad_dialogs.gd` (`world.dialogs.show_picker() / show_roles() / close_picker()`, `.picker`, `.roles_panel`); `game_world.gd` is 100 lines shorter |
 
+### Desktop round (done; computer-only checks)
+
+| # | Work | Result |
+|---|---|---|
+| D1 ✅ | **Mouse play** | `PlayController`: the first left click in Play mode (not on a HUD button, not on a phone) captures the mouse; then motion looks (`MOUSE_SENSITIVITY` 0.0025, finer when zoomed), left button fires (`fire_changed`, hold = automatic), right button scopes, wheel switches weapon (`weapon_scrolled`), Esc / pause / the jobs or picker dialog / game over / leaving Play frees it (`release_mouse`); the touch events emulated from the mouse are ignored while captured. Keys listed in Cài đặt. `test_play` sends the events |
+| D2 ✅ | **Difficulty** | `src/world/difficulty.gd`: Dễ (drain ×0.7, soldiers ×0.75, sight ×0.85, score ×0.7) / Thường / Khó (×1.2, ×1.3, ×1.15, score ×1.5), chosen above the zone cards at "Chơi mới" (`GameManager.difficulty`, saved as "difficulty", read by `Main` on Tiếp tục). Applies to the daily food and water loss, patrol and sweep size, paratrooper count, sight range |
+| D3 ✅ | **Result screen** | Score = 100 a day + 25 a kill + 300 a stronghold + 200 a survivor + 500 for winning, × difficulty (`GameOverScreen.score`); the screen shows the score and "N ngày · hạ N lính · chiếm N/3 cứ điểm · độ khó X"; the best score is kept in the settings (`best_score`, "KỶ LỤC MỚI!"). Kills are counted per run (`GameWorld.kills`, saved) |
+| D4 ✅ | **Desktop builds** | Presets "Windows Desktop" (x86_64, pck embedded: one .exe) and "macOS" (universal, unsigned zip) in `export_presets.cfg`. The official templates were fetched from the 4.7.2 release by range requests (only `macos.zip` and the Windows x86_64 exes) into the Godot templates folder. `godot --headless --path . --export-release "Windows Desktop" build/pc/windows/DiaDao.exe` and `… "macOS" build/pc/macos/DiaDao.zip` both work; the exported Mac app boots headless without errors. Not run on a real Windows machine. On another Mac: right-click → Open the first time (unsigned) |
+| D5 ✅ | **Content** | **Moonless nights** (the night after days 3, 7, 12): night sight ×0.7, the moon is switched off (`Weather.moonless_day`), a status line. **Lính dù** (days 10, 12, 14 at noon): 3 soldiers (× difficulty) drop from 28 m under a parachute dome, falling at 3 m/s, then patrol (`EnemySpawner.airdrop`, `Enemy.deploy_chute`), a status line |
+
 ## 6. Building the Android APK
 
 Toolchain on this Mac (installed in Phase 10): JDK 17 `/opt/homebrew/opt/openjdk@17`, Android SDK `/opt/homebrew/share/android-commandlinetools` (platform-tools, build-tools 35.0.0), Godot export templates 4.7.2 (Android only), debug keystore `~/.android/debug.keystore`. Godot's editor settings point at these.

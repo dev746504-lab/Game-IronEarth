@@ -26,6 +26,8 @@ signal camp_captured(camp: int)                   # that side is ours now
 signal hunt_started(target: Vector3, reason: String)  # đi lùng: a squad searches around a spot
 signal sniper_aiming(sniper: Node3D)  # a sniper has the player in its sights
 signal weather_changed(raining: bool)
+signal moonless_night()  # a night without the moon: soldiers see worse
+signal airdrop_started()  # paratroopers coming down
 signal forager_hit(character: Node3D)     # a forager ran into a patrol near the entrance
 
 # Survival events

@@ -33,6 +33,7 @@ func _ready():
 func open():
 	visible = true
 	get_tree().paused = true
+	EventBus.game_paused.emit()  # lets go of a captured mouse
 
 func close():
 	visible = false

@@ -63,6 +63,8 @@ var _perceive_acc: float = 0.0
 # Tactics: a soldier who opens fire radios the ones nearby; under fire they shift sideways, not stand still
 const RADIO_RANGE: float = 30.0
 const STRAFE_SPEED_FACTOR: float = 0.6
+var _chute: Node3D  # a parachute while coming down (slow fall), gone on landing
+const CHUTE_FALL_SPEED: float = 3.0
 var _strafe_dir: float = 0.0
 var _strafe_left: float = 0.0
 
@@ -77,8 +79,26 @@ func setup(p_type: int, p_spawner: EnemySpawner):
 	body_mesh.set_look("soldier", data["color"])  # uniform shade per enemy type
 	waypoint = pick_waypoint()
 
+func deploy_chute():
+	_chute = MeshInstance3D.new()
+	var dome := SphereMesh.new()
+	dome.radius = 1.5
+	dome.height = 1.1
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.85, 0.82, 0.7)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	dome.material = m
+	_chute.mesh = dome
+	_chute.position = Vector3(0, 3.4, 0)
+	add_child(_chute)
+
 func _physics_process(delta: float):
-	if hp <= 0.0: return
+	if hp <= 0.0:
+		if _chute: _chute.queue_free()
+		return
+	if _chute and is_on_floor():
+		_chute.queue_free()
+		_chute = null
 	_cooldown -= delta
 	if _bleed_time > 0.0:
 		_bleed_time -= delta
@@ -195,6 +215,8 @@ func _can_see(player: GameCharacter, to: Vector3, d: float) -> bool:
 
 func _sight_range(player: GameCharacter) -> float:
 	var sight := SIGHT_NIGHT if spawner.is_night() else SIGHT_DAY
+	if spawner.is_night() and spawner.moonless:
+		sight *= Weather.MOONLESS_FACTOR
 	if spawner.is_night() and spawner.play.lamp_on and player.is_player_controlled:
 		sight *= LAMP_SIGHT_FACTOR
 	if player.crouching:
@@ -207,7 +229,7 @@ func _sight_range(player: GameCharacter) -> float:
 		sight *= SEARCH_SIGHT_FACTOR
 	if spawner.raining:
 		sight *= Weather.RAIN_FACTOR
-	return sight * float(Zones.current()["sight_mult"]) * float(data.get("sight_mult", 1.0))
+	return sight * float(Zones.current()["sight_mult"]) * float(data.get("sight_mult", 1.0)) * float(Difficulty.current()["sight"])
 
 func _try_shoot(player: GameCharacter):
 	if spawner.combat.ambush_active: return  # GDD: 5 s before they return fire
@@ -247,7 +269,7 @@ func _move_towards(target: Vector3, speed: float, delta: float):
 				_face(dir)
 	velocity.x = move.x
 	velocity.z = move.z
-	velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+	velocity.y = 0.0 if is_on_floor() else maxf(velocity.y - GRAVITY * delta, -CHUTE_FALL_SPEED if _chute else -INF)
 	move_and_slide()
 	var real := get_real_velocity()
 	_stuck = _stuck + delta if move.length() > 0.1 and Vector2(real.x, real.z).length() < speed * 0.3 else 0.0

@@ -20,6 +20,10 @@ func _ready():
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0: days = int(args[0])
 	if args.size() > 1: zones = args.slice(1)
+	for a in args.duplicate():
+		if a.begins_with("diff="):  # diff=easy|normal|hard
+			GameManager.difficulty = a.substr(5)
+			zones.erase(a)
 	EventBus.enemy_killed.connect(func(_e): _kills += 1)
 	for z in zones:
 		await _run(z, days)

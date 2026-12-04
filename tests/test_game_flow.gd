@@ -62,6 +62,14 @@ func _ready():
 	_check(get_tree().paused, "game paused on the end screen")
 	_check(world.game_over_screen.visible and world.game_over_screen.title.text == "Chiến thắng", "win screen")
 	_check("Hai Lúa" in world.game_over_screen.details.text and "Ba Mười — ngày 1 — Trúng đạn" in world.game_over_screen.details.text, "win screen lists survivors and the fallen")
+	var screen: GameOverScreen = world.game_over_screen
+	_check("Điểm:" in screen.score_label.text and "hạ " in screen.details.text and "cứ điểm" in screen.details.text, "win screen shows score and run stats")
+	GameManager.difficulty = "hard"
+	var hard_score := GameOverScreen.score(true, 15, 10, 1, 2)
+	GameManager.difficulty = "normal"
+	var normal_score := GameOverScreen.score(true, 15, 10, 1, 2)
+	_check(normal_score == 15 * 100 + 10 * 25 + 300 + 2 * 200 + 500 and hard_score == roundi(normal_score * 1.5), "score = 100/day + 25/kill + 300/stronghold + 200/survivor + 500 win, × difficulty (%d / %d)" % [normal_score, hard_score])
+	_check(int(GameManager.settings["best_score"]) > 0, "the best score is kept")
 
 	# Restart from the end screen → fresh world, unpaused
 	world.game_over_screen.restart_pressed.emit()
@@ -164,7 +172,7 @@ func _ready():
 	await get_tree().process_frame
 	GameManager.zone_id = "cu_chi"
 	main.menu.show_zones()
-	_check(main.menu.zone_panel.visible and main.menu.zone_panel.find_children("*", "Button", true, false).size() == Zones.ORDER.size() + 1, "zone picker lists the zones")
+	_check(main.menu.zone_panel.visible and main.menu.zone_panel.find_children("*", "Button", true, false).size() == Zones.ORDER.size() + 1 + Difficulty.ORDER.size(), "zone picker lists the zones and the difficulties")
 
 	print("game flow tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)

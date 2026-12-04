@@ -22,6 +22,7 @@ static func dialog_panel() -> PanelContainer:
 	return panel
 
 func show_picker():
+	world.play.release_mouse()
 	if picker: picker.queue_free()
 	var panel := dialog_panel()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
@@ -69,6 +70,7 @@ func show_picker():
 # "Giao việc": each mate's job (guard / scout / worker) — ★ marks the one their skills suit
 
 func show_roles():
+	world.play.release_mouse()  # the dialog needs a cursor
 	if roles_panel: roles_panel.queue_free()
 	var panel := dialog_panel()
 	panel.set_anchors_preset(Control.PRESET_CENTER)

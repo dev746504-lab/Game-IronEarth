@@ -23,7 +23,9 @@ func start_game(from_save: bool = false):
 	if not from_save:
 		SaveManager.delete_save()  # a new run replaces the old one
 	else:
-		GameManager.zone_id = str(SaveManager.load_game().get("zone", "cu_chi"))  # scenery is built before the save is read
+		var saved := SaveManager.load_game()
+		GameManager.zone_id = str(saved.get("zone", "cu_chi"))  # scenery is built before the save is read
+		GameManager.difficulty = str(saved.get("difficulty", "normal"))
 	world = load(GAME_WORLD_PATH).instantiate()
 	world.load_from_save = from_save
 	world.restart_requested.connect(start_game)

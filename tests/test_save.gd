@@ -52,6 +52,7 @@ func _ready():
 	var undug_soil: int = g.get_cell(Vector3i(3, 4, 3)).soil_type
 	_check(a.save_game(), "save succeeds")
 	var expected: Dictionary = a.get_save_data()
+	_check(expected.get("difficulty") == "normal" and expected.get("zone") == "cu_chi", "difficulty and zone are saved")
 	_check(FileAccess.get_file_as_bytes(TEST_SAVE).size() < 1_000_000, "save file < 1 MB")
 	remove_child(a)
 	a.queue_free()

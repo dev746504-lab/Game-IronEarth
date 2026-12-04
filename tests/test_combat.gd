@@ -185,6 +185,11 @@ func _ready():
 	var day_sight := inf._sight_range(c)
 	_check(sniper._sight_range(c) > day_sight * 1.5, "a sniper sees much farther (%.0f vs %.0f m)" % [sniper._sight_range(c), day_sight])
 	_check(sniper.data["aim"] > Enemy.AIM_DELAY and sniper.data["cooldown"] > Enemy.SHOT_COOLDOWN and sniper.data["damage"] >= 50, "slow aim, slow reload, heavy hit")
+	GameManager.difficulty = "hard"
+	_check(is_equal_approx(inf._sight_range(c), day_sight * 1.15), "hard: soldiers see 15%% farther")
+	GameManager.difficulty = "easy"
+	_check(is_equal_approx(inf._sight_range(c), day_sight * 0.85), "easy: 15%% less")
+	GameManager.difficulty = "normal"
 	spawner.raining = true
 	_check(is_equal_approx(inf._sight_range(c), day_sight * Weather.RAIN_FACTOR), "rain cuts sight to %.0f%%" % (Weather.RAIN_FACTOR * 100))
 	var hear_dry: float = 0.0
@@ -206,6 +211,39 @@ func _ready():
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(not world.weather.raining and not spawner.raining and wet == [true, false], "…and stops on day 5")
+	# Moonless night (day 3, after dark): soldiers see ×0.7 less and the moon is out
+	var dark_news := []
+	EventBus.moonless_night.connect(func(): dark_news.append(true))
+	var watcher_inf := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(-20, 0, 10))
+	world.cycle.current_day = 3
+	world.cycle.time_in_day = 0.8
+	world.cycle.advance(0.0)
+	world.weather._day = 3
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var night_sight := watcher_inf._sight_range(c)
+	spawner.moonless = false
+	var lit_sight := watcher_inf._sight_range(c)
+	spawner.moonless = true
+	_check(world.cycle.is_night and dark_news.size() == 1 and is_equal_approx(night_sight, lit_sight * Weather.MOONLESS_FACTOR), "moonless night: sight ×%.1f (%.1f vs %.1f m)" % [Weather.MOONLESS_FACTOR, night_sight, lit_sight])
+	_check(world.get_node("Moon").light_energy == 0.0, "…and the moon is off")
+	world.cycle.current_day = 5
+	world.weather._day = 5
+	world.cycle.time_in_day = 0.3
+	world.cycle.advance(0.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(not spawner.moonless, "the moon is back by day")
+	await _clear_enemies()
+	# Paratroopers: they come down slowly under a chute, which goes on landing
+	var landed := spawner.airdrop(3)
+	_check(landed == 3 and spawner.enemies.all(func(e): return e.global_position.y > 20.0 and e._chute != null), "three paratroopers appear high up under chutes")
+	await _frames(60)
+	var falling: Enemy = spawner.enemies[0]
+	_check(falling.global_position.y > 5.0 and falling.velocity.y >= -Enemy.CHUTE_FALL_SPEED - 0.01, "the chute slows the fall (y %.1f, vy %.1f)" % [falling.global_position.y, falling.velocity.y])
+	await _frames(600)
+	_check(spawner.enemies.all(func(e): return e.global_position.y < 1.0 and e._chute == null), "they land and the chutes go")
+	await _clear_enemies()
 	combat.ambush_remaining = 0.0
 
 	# 4. Spear: silent, in front, 2× when unseen; no exposure

@@ -43,6 +43,7 @@ var pause_menu: PauseMenu
 var settings_menu: SettingsMenu
 var mini_map: MiniMap
 var weather: Weather
+var kills: int = 0  # soldiers killed this run (saved)
 var allies: SquadManager  # allied cells in their own tunnels (Tổ Tây, Tổ Nam)
 # Allied bases: an entrance over a 3×2 chamber on layer 1 (cell coords of the entrance column)
 const ALLY_BASES: Array[Dictionary] = [
@@ -118,6 +119,8 @@ func _ready():
 	$UI/PlayHud/LampButton.toggled.connect(play.set_lamp)
 	loot_button.pressed.connect(_on_loot)
 	exit_button.pressed.connect(exit_play)
+	play.fire_changed.connect(func(down: bool): if down: _fire_down() else: _fire_up())
+	play.weapon_scrolled.connect(combat.cycle_weapon)
 	$UI/PlayHud/FireButton.button_down.connect(_fire_down)
 	$UI/PlayHud/FireButton.button_up.connect(_fire_up)
 	weapon_button.pressed.connect(combat.cycle_weapon)
@@ -131,6 +134,8 @@ func _ready():
 	$UI/PlayHud/TripwireButton.pressed.connect(func(): _place_trap(Constants.TrapType.TRIPWIRE))
 	EventBus.player_damaged.connect(func(amount: float): show_status("Trúng đạn! −%d máu" % amount))
 	EventBus.entrance_detected.connect(func(_cell): show_status("Chó phát hiện một cửa hầm!"))
+	EventBus.moonless_night.connect(func(): show_status("Đêm không trăng — địch nhìn kém hơn, nhưng đường cũng tối", 5.0))
+	EventBus.airdrop_started.connect(func(): show_status("Lính dù đang đổ xuống khu vực!", 5.0))
 	EventBus.sniper_aiming.connect(func(_s): show_status("Xạ thủ bắn tỉa đã thấy bạn — tìm chỗ nấp!", 4.0))
 	EventBus.weather_changed.connect(func(on: bool):
 		if on: survival.modify(Constants.Stat.WATER, Weather.RAIN_WATER)  # jars left out under the eaves
@@ -155,6 +160,7 @@ func _ready():
 	EventBus.stat_critical.connect(func(stat: int): show_status("%s sắp cạn!" % SurvivalManager.STAT_NAMES[stat]))
 	EventBus.exposure_raid_triggered.connect(func(): show_status("Địch phát hiện hầm — càn quét!"))
 	EventBus.character_died.connect(_on_character_died)
+	EventBus.enemy_killed.connect(func(_e): kills += 1)
 	EventBus.game_over.connect(_on_game_over)
 	squad.leader_changed.connect(func(c): show_status("%s trở thành tổ trưởng" % c.stats.display_name))
 	game_over_screen = GameOverScreen.new()
@@ -205,6 +211,7 @@ func _wire_systems():
 	weather.cycle = cycle
 	weather.spawner = spawner
 	weather.env = $WorldEnvironment.environment
+	weather.moon = $Moon
 	add_child(weather)
 	play.renderer = renderer
 	if OS.is_debug_build():
@@ -286,6 +293,8 @@ func get_save_data() -> Dictionary:
 		"roles": squad.characters.map(func(m): return squad_ai.role_for(m)),
 		"camps": camps.captured.duplicate(),
 		"zone": GameManager.zone_id,
+		"difficulty": GameManager.difficulty,
+		"kills": kills,
 		"allies": allies.characters.map(func(a): return { "hp": a.stats.hp, "alive": a.is_alive, "cause": a.last_damage_cause, "cell": _vec_to_array(_safe_cell(a)) }),
 		"characters": characters,
 		"fallen": _fallen.duplicate(),
@@ -294,6 +303,7 @@ func get_save_data() -> Dictionary:
 	}
 
 func _restore(data: Dictionary):
+	kills = int(data.get("kills", 0))
 	world_grid.generate(int(data["seed"]))  # same seed → same undug soil
 	for c in data["cells"]:
 		world_grid.restore_dug_cell(Vector3i(int(c[0]), int(c[1]), int(c[2])), c[3], c[4], int(c[5]))
@@ -451,7 +461,8 @@ func _show_game_over(won: bool):
 	for c in squad.get_alive_characters():
 		survivors.append(c.stats.display_name)
 	# The win fires at the start of day 16, so report the last day survived
-	game_over_screen.show_result(won, mini(cycle.current_day, Constants.MAX_DAYS_MVP), survivors, _fallen)
+	game_over_screen.show_result(won, mini(cycle.current_day, Constants.MAX_DAYS_MVP), survivors, _fallen,
+		{ "kills": kills, "camps": camps.captured.count(true) })
 	get_tree().paused = true
 
 # --- Play mode ---

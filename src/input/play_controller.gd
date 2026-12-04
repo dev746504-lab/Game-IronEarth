@@ -72,6 +72,8 @@ var renderer: WorldRenderer
 
 func _ready():
 	_base_fov = camera.fov
+	EventBus.game_paused.connect(release_mouse)
+	EventBus.game_over.connect(func(_won): release_mouse())
 	set_process(false)
 	set_process_unhandled_input(false)
 
@@ -110,6 +112,7 @@ func detach(force: bool = false) -> bool:
 		character.is_player_controlled = false
 	elif not character.end_play():
 		return false
+	release_mouse()
 	_lamp.queue_free()
 	character.name_label.visible = true
 	character.body_mesh.visible = true
@@ -134,7 +137,48 @@ func set_lamp(on: bool):
 func get_joystick() -> Dictionary:
 	return { "active": _joy_index != -1, "origin": _joy_origin, "vector": _joy_vector }
 
+# Desktop: the first left click captures the mouse; then motion looks, the left button fires (hold = automatic),
+# the right button scopes, the wheel switches weapon, Esc lets go. The touch events Godot emulates from the
+# mouse are ignored meanwhile. Phones never capture.
+signal fire_changed(down: bool)
+signal weapon_scrolled
+const MOUSE_SENSITIVITY: float = 0.0025
+var mouse_look: bool = false
+
+func release_mouse():
+	if mouse_look and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if mouse_look: fire_changed.emit(false)
+	mouse_look = false
+
+func _mouse_event(event: InputEvent) -> bool:
+	if not mouse_look:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not OS.has_feature("mobile") \
+				and get_viewport().get_visible_rect().has_point(event.position) and not _over_hud(event.position):
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			mouse_look = true
+			return true
+		return false
+	if event is InputEventMouseMotion:
+		var sens := MOUSE_SENSITIVITY * camera.fov / _base_fov
+		_yaw -= event.relative.x * sens
+		_pitch = clampf(_pitch - event.relative.y * sens, -1.2, 0.5)
+	elif event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT: fire_changed.emit(event.pressed)
+			MOUSE_BUTTON_RIGHT: if event.pressed: scoped = not scoped
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN: if event.pressed: weapon_scrolled.emit()
+	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
+		release_mouse()
+	return event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag
+
+# A click on a HUD button is a button press, not a capture
+func _over_hud(pos: Vector2) -> bool:
+	var hovered := get_viewport().gui_get_hovered_control()
+	return hovered is BaseButton or (hovered != null and hovered.mouse_filter == Control.MOUSE_FILTER_STOP)
+
 func _unhandled_input(event: InputEvent):
+	if _mouse_event(event): return
 	var half := get_viewport().get_visible_rect().size.x * 0.5
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -158,7 +202,7 @@ func _unhandled_input(event: InputEvent):
 			_yaw -= event.relative.x * sens
 			_pitch = clampf(_pitch - event.relative.y * sens, -1.2, 0.5)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-		scoped = not scoped
+		scoped = not scoped  # (without the mouse captured, e.g. a touch phone with a mouse attached)
 
 func _process(delta: float):
 	var input := _joy_vector

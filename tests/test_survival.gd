@@ -25,6 +25,14 @@ func _ready():
 	var M := Constants.Stat.MORALE
 	var E := Constants.Stat.EXPOSURE
 
+	# Difficulty scales the daily food / water loss (3 alive: normal −30 food)
+	var food0: float = s.stats[F]
+	var stats_before: Dictionary = s.stats.duplicate()
+	GameManager.difficulty = "hard"
+	s._on_day_changed(1)
+	_check(is_equal_approx(food0 - s.stats[F], 30.0 * 1.2), "hard: food drains ×1.2 (lost %.1f)" % (food0 - s.stats[F]))
+	GameManager.difficulty = "normal"
+	s.stats = stats_before  # (the day change also moved morale and exposure)
 	# Day/night: night at half a day, new day after a full one, 24 hourly ticks
 	var hours := []
 	EventBus.hour_changed.connect(func(h): hours.append(h))

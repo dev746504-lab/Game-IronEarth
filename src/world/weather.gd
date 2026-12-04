@@ -7,10 +7,12 @@ extends Node3D
 
 const RAIN_FACTOR: float = 0.75
 const RAIN_WATER: float = 20.0   # the squad catches rain: water +20 when it starts
+const MOONLESS_FACTOR: float = 0.7  # night sight on a night without the moon
 const FIRST_RAIN_DAY: int = 2
 const FOG_EXTRA: float = 0.012
 const SEA_LEVEL_OFFSET: float = 14.0  # metres above the camera the drops start from
 
+var moon: DirectionalLight3D
 var cycle: DayNightCycle
 var spawner: EnemySpawner
 var env: Environment
@@ -18,6 +20,9 @@ var raining: bool = false
 var _base_fog: float = 0.0
 var _rain: CPUParticles3D
 var _day: int = 0
+
+static func moonless_day(day: int) -> bool:
+	return day == 3 or day == 7 or day == 12  # the night that follows
 
 static func rainy_day(day: int) -> bool:
 	return day >= FIRST_RAIN_DAY and (day * 7 + 3) % 5 < 2  # days 4, 6, 9, 11, 14
@@ -52,6 +57,11 @@ func _process(_delta: float):
 		var first := _day == 0  # a new world / a loaded save: the weather is just there, no news and no bonus
 		_day = cycle.current_day
 		set_raining(rainy_day(_day), not first)
+	var dark: bool = cycle.is_night and moonless_day(_day)
+	if dark != (spawner != null and spawner.moonless):
+		if spawner: spawner.moonless = dark
+		if dark: EventBus.moonless_night.emit()
+	if dark and moon: moon.light_energy = 0.0  # after the cycle's own lighting (this node is later in the tree)
 	var cam := get_viewport().get_camera_3d()
 	if _rain and cam:
 		_rain.global_position = cam.global_position + Vector3(0, SEA_LEVEL_OFFSET, 0)

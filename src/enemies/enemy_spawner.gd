@@ -77,16 +77,39 @@ func _on_day_changed(day: int):
 	var bombs: int = Zones.current()["daily_bombing"]
 	if operations and bombs > 0:  # Vịnh Mốc: the noon bombing run
 		_bombing_run_later(bombs)
+	if operations and day >= AIRDROP_FIRST_DAY and day % 2 == 0:
+		_airdrop_later()
 	if operations and is_sweep_day(day):
 		await get_tree().create_timer(SWEEP_DELAY).timeout
 		start_sweep(day)
 
+const AIRDROP_FIRST_DAY: int = 10      # days 10, 12, 14: paratroopers at noon
+const AIRDROP_SIZE: int = 3
+const AIRDROP_HEIGHT: float = 28.0
+var moonless: bool = false              # Weather: tonight has no moon
 const DAILY_BOMB_WARNING: float = 6.0  # seconds between the plane being heard and the first bomb: time to get under cover
 const BOMBING_HOUR_SECONDS: float = Constants.DAY_DURATION_SECONDS * 0.25  # noon
 
 func _bombing_run_later(bombs: int):
 	await get_tree().create_timer(BOMBING_HOUR_SECONDS).timeout
 	bombing_run(bombs, DAILY_BOMB_WARNING)
+
+func _airdrop_later():
+	await get_tree().create_timer(BOMBING_HOUR_SECONDS).timeout
+	airdrop(AIRDROP_SIZE)
+
+# Lính dù: soldiers come down under parachutes at random spots on the ground, then patrol
+func airdrop(n: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var dropped := 0
+	for i in mini(roundi(n * float(Difficulty.current()["enemies"])), room_left()):
+		var p := random_patrol_point(rng)
+		var e := spawn(Constants.EnemyType.INFANTRY, Vector3(p.x, AIRDROP_HEIGHT, p.z))
+		e.deploy_chute()
+		dropped += 1
+	if dropped > 0: EventBus.airdrop_started.emit()
+	return dropped
 
 # Planes over the tunnels: bombs on dug cells (and the ground around them)
 func bombing_run(bombs: int, warning: float = 0.0):
@@ -112,7 +135,7 @@ func spawn_for_day(day: int):
 		camps.reinforce(day)
 	if _open_sides().is_empty(): return  # every stronghold is ours: nowhere for patrols to come from
 	var phase := phase_for_day(day)
-	var count := roundi(randi_range(phase["count"][0], phase["count"][1]) * float(Zones.current()["patrol_mult"]))
+	var count := roundi(randi_range(phase["count"][0], phase["count"][1]) * float(Zones.current()["patrol_mult"]) * float(Difficulty.current()["enemies"]))
 	for i in mini(count, room_left()):
 		spawn(phase["types"].pick_random(), edge_point())
 
@@ -137,7 +160,7 @@ func start_sweep(day: int, side: String = "") -> int:
 		var sides := _open_sides()
 		if sides.is_empty(): return 0  # no stronghold left to launch it from
 		side = sides.pick_random()
-	var n := mini(randi_range(SWEEP_LINE[0], SWEEP_LINE[1]) + day / 3, room_left())
+	var n := mini(roundi((randi_range(SWEEP_LINE[0], SWEEP_LINE[1]) + day / 3) * float(Difficulty.current()["enemies"])), room_left())
 	if n <= 0: return 0
 	var types: Array = phase_for_day(day)["types"]
 	for i in n:

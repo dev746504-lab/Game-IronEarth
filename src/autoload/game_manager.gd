@@ -31,9 +31,11 @@ var detected_low_spec: bool = false  # what the hardware check said (the "Tự �
 #               shadows, no short-grass carpet; high = everything at full resolution
 #   character — squad id to play when nobody is committed yet ("" = choose at "Vào vai")
 #   gun       — the rifle carried (Constants.WeaponType value)
+#   best_score — the highest score of any game
 #   volume    — master volume 0–1; music — the music's own level 0–1 (bus "Music", under the master)
+var difficulty: String = "normal"  # Difficulty.LEVELS key of the current / next game
 var zone_id: String = "cu_chi"  # battle zone of the current / next game (Zones.ZONES key)
-var settings: Dictionary = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false, "volume": 1.0, "music": 1.0 }
+var settings: Dictionary = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false, "volume": 1.0, "music": 1.0, "best_score": 0 }
 var settings_path: String = "user://settings.cfg"
 const RENDER_SCALE := { "low": 0.35, "medium": 0.8, "high": 1.0 }
 
@@ -75,7 +77,8 @@ func apply_audio():
 # Tests: default settings in their own file, never the player's
 func use_test_settings():
 	zone_id = "cu_chi"
-	settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false, "volume": 1.0, "music": 1.0 }
+	difficulty = "normal"
+	settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false, "volume": 1.0, "music": 1.0, "best_score": 0 }
 	settings_path = "user://test_settings.cfg"
 	low_spec = quality() == "low"
 	apply_audio()
