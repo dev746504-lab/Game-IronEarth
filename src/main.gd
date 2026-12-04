@@ -30,6 +30,10 @@ func start_game(from_save: bool = false):
 	world.menu_requested.connect(show_menu)
 	add_child(world)
 	menu.visible = false
+	if not from_save and not GameManager.settings["tutorial_done"]:
+		var tutorial := Tutorial.new()
+		tutorial.world = world
+		world.get_node("UI").add_child(tutorial)
 
 func show_menu():
 	_close_world()

@@ -32,7 +32,7 @@ var detected_low_spec: bool = false  # what the hardware check said (the "Tự �
 #   character — squad id to play when nobody is committed yet ("" = choose at "Vào vai")
 #   gun       — the rifle carried (Constants.WeaponType value)
 var zone_id: String = "cu_chi"  # battle zone of the current / next game (Zones.ZONES key)
-var settings: Dictionary = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS }
+var settings: Dictionary = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false }
 var settings_path: String = "user://settings.cfg"
 const RENDER_SCALE := { "low": 0.35, "medium": 0.8, "high": 1.0 }
 
@@ -67,7 +67,7 @@ func load_settings():
 # Tests: default settings in their own file, never the player's
 func use_test_settings():
 	zone_id = "cu_chi"
-	settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS }
+	settings = { "quality": "auto", "character": "", "gun": Constants.WeaponType.SKS, "tutorial_done": false }
 	settings_path = "user://test_settings.cfg"
 	low_spec = quality() == "low"
 

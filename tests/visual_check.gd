@@ -73,6 +73,10 @@ func _ready():
 	if "--nohud" in args:  # clean frame (menu background)
 		for layer in world.find_children("*", "CanvasLayer", true, false):
 			layer.visible = false
+	if "--tutorial" in args:
+		var tut := Tutorial.new()
+		tut.world = world
+		world.get_node("UI").add_child(tut)
 	if "--settings" in args:
 		world.settings_menu.open()
 	# 2nd arg "play-combat": surface view east with three soldiers ahead, a punji trap and an explosion
