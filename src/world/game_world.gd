@@ -42,6 +42,7 @@ var game_over_screen: GameOverScreen
 var pause_menu: PauseMenu
 var settings_menu: SettingsMenu
 var mini_map: MiniMap
+var weather: Weather
 var allies: SquadManager  # allied cells in their own tunnels (Tổ Tây, Tổ Nam)
 # Allied bases: an entrance over a 3×2 chamber on layer 1 (cell coords of the entrance column)
 const ALLY_BASES: Array[Dictionary] = [
@@ -51,7 +52,7 @@ const ALLY_BASES: Array[Dictionary] = [
 var squad_ai: SquadAI
 var camps: EnemyCamps  # enemy strongholds; taking one makes that side ours
 var play_lock: GameCharacter  # GDD-style commitment: the chosen character is played until they fall
-var _picker: Control
+var dialogs: SquadDialogs  # the character picker and the jobs dialog
 const ICON_DIR := "res://assets/ui/icons/"
 const HUD_ICONS := { "FireButton": "fire", "CrouchButton": "crouch", "ClimbButton": "climb", "DigButton": "dig",
 	"LootButton": "loot", "LampButton": "lamp", "ExitButton": "command",
@@ -61,6 +62,8 @@ const WEAPON_ICONS := { Constants.WeaponType.SPEAR: "spear", Constants.WeaponTyp
 
 func _ready():
 	_set_hud_icons()
+	dialogs = SquadDialogs.new(self)
+	add_child(dialogs)
 	camps = EnemyCamps.new()
 	camps.name = "EnemyCamps"
 	add_child(camps)
@@ -115,13 +118,11 @@ func _ready():
 	$UI/PlayHud/LampButton.toggled.connect(play.set_lamp)
 	loot_button.pressed.connect(_on_loot)
 	exit_button.pressed.connect(exit_play)
-	$UI/PlayHud/FireButton.button_down.connect(func():
-		combat.trigger_held = true
-		_status_if(combat.fire()))
-	$UI/PlayHud/FireButton.button_up.connect(func(): combat.trigger_held = false)
+	$UI/PlayHud/FireButton.button_down.connect(_fire_down)
+	$UI/PlayHud/FireButton.button_up.connect(_fire_up)
 	weapon_button.pressed.connect(combat.cycle_weapon)
-	$UI/RolesButton.pressed.connect(_show_roles)
-	$UI/PlayHud/RolesHudButton.pressed.connect(_show_roles)
+	$UI/RolesButton.pressed.connect(dialogs.show_roles)
+	$UI/PlayHud/RolesHudButton.pressed.connect(dialogs.show_roles)
 	$UI/PlayHud/AimButton.toggled.connect(func(on: bool):
 		if on and not combat.is_gun(combat.current_weapon()):
 			combat.weapon_index = 1  # sights are on the rifle
@@ -130,6 +131,10 @@ func _ready():
 	$UI/PlayHud/TripwireButton.pressed.connect(func(): _place_trap(Constants.TrapType.TRIPWIRE))
 	EventBus.player_damaged.connect(func(amount: float): show_status("Trúng đạn! −%d máu" % amount))
 	EventBus.entrance_detected.connect(func(_cell): show_status("Chó phát hiện một cửa hầm!"))
+	EventBus.sniper_aiming.connect(func(_s): show_status("Xạ thủ bắn tỉa đã thấy bạn — tìm chỗ nấp!", 4.0))
+	EventBus.weather_changed.connect(func(on: bool):
+		if on: survival.modify(Constants.Stat.WATER, Weather.RAIN_WATER)  # jars left out under the eaves
+		show_status("Trời mưa — hứng được nước, địch nhìn và nghe kém hơn" if on else "Mưa đã tạnh", 4.0))
 	EventBus.forager_hit.connect(func(c): show_status("%s bị bắn khi về hầm" % c.stats.display_name))
 	EventBus.air_openings_short.connect(func(have: int, needed: int):
 		show_status("Hầm thiếu lỗ thông hơi (%d/%d cửa) — mỗi 10 ô hầm cần 1 cửa, không khí đang giảm" % [have, needed], 6.0))
@@ -196,6 +201,11 @@ func _apply_low_spec():
 func _wire_systems():
 	$GameAudio.cycle = cycle
 	$GameAudio.spawner = spawner
+	weather = Weather.new()
+	weather.cycle = cycle
+	weather.spawner = spawner
+	weather.env = $WorldEnvironment.environment
+	add_child(weather)
 	play.renderer = renderer
 	if OS.is_debug_build():
 		add_child(DebugOverlay.new())
@@ -501,131 +511,12 @@ func _pick_player() -> GameCharacter:
 			best = c
 	return best
 
-# Opaque dark panel for the picker / jobs dialogs (the default one lets the HUD show through)
-static func _dialog_panel() -> PanelContainer:
-	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.1, 0.09, 0.07, 0.96)
-	style.set_corner_radius_all(10)
-	style.set_content_margin_all(18)
-	panel.add_theme_stylebox_override("panel", style)
-	return panel
-
 # "Vào vai": the committed character, or — first time / after they fell — choose one
 func _on_play_pressed():
 	if play_lock and play_lock.is_alive:
 		enter_play(play_lock)
 	else:
-		_show_picker()
-
-func _show_picker():
-	if _picker: _picker.queue_free()
-	var panel := _dialog_panel()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	panel.add_child(box)
-	var title := Label.new()
-	title.text = "Chọn người vào vai"
-	title.add_theme_font_size_override("font_size", 28)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var note := Label.new()
-	note.text = "Đã chọn thì không đổi được cho tới khi người đó hy sinh · những người còn lại tự làm việc theo vai trò"
-	note.add_theme_font_size_override("font_size", 16)
-	note.modulate = Color(1, 0.85, 0.6)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(note)
-	for c in squad.characters:
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(560, 64)
-		b.add_theme_font_size_override("font_size", 20)
-		var s := c.stats
-		b.text = "%s (%s)  ·  Máu %d  Ẩn nấp %d  Chiến đấu %d  Đào %d" % [s.display_name, SquadAI.ROLE_NAMES[squad_ai.role_for(c)], int(s.hp), s.stealth, s.combat_skill, s.dig_speed]
-		if not c.is_alive:
-			b.text = "%s   ·   đã hy sinh" % s.display_name
-			b.disabled = true
-		elif c.is_away:
-			b.text = "%s   ·   đang đi kiếm ăn" % s.display_name
-			b.disabled = true
-		b.pressed.connect(func():
-			_close_picker()
-			enter_play(c))
-		box.add_child(b)
-	var cancel := Button.new()
-	cancel.text = "Hủy"
-	cancel.custom_minimum_size = Vector2(0, 52)
-	cancel.add_theme_font_size_override("font_size", 20)
-	cancel.pressed.connect(_close_picker)
-	box.add_child(cancel)
-	$UI.add_child(panel)
-	_picker = panel
-
-# "Giao việc": each mate's job (guard / scout / worker) — ★ marks the one their skills suit
-var _roles_panel: Control
-
-func _show_roles():
-	if _roles_panel: _roles_panel.queue_free()
-	var panel := _dialog_panel()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	panel.add_child(box)
-	var title := Label.new()
-	title.text = "Giao việc cho đồng đội"
-	title.add_theme_font_size_override("font_size", 28)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var note := Label.new()
-	note.text = "Canh gác: giữ cửa hầm, bắn địch tới gần · Trinh sát: lẩn trong bụi quan sát, chỉ bắn trả · Hậu cần: ở lại hầm làm việc\n★ = hợp sở trường · có tác dụng khi bạn vào vai"
-	note.add_theme_font_size_override("font_size", 15)
-	note.modulate = Color(1, 0.85, 0.6)
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(note)
-	for c in squad.characters:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		var name_label := Label.new()
-		name_label.custom_minimum_size = Vector2(170, 0)
-		name_label.add_theme_font_size_override("font_size", 20)
-		name_label.text = c.stats.display_name
-		row.add_child(name_label)
-		var group := ButtonGroup.new()
-		for role in ["guard", "scout", "worker"]:
-			var b := Button.new()
-			b.toggle_mode = true
-			b.button_group = group
-			b.custom_minimum_size = Vector2(150, 56)
-			b.add_theme_font_size_override("font_size", 19)
-			b.text = SquadAI.ROLE_NAMES[role] + (" ★" if SquadAI.role_of(c) == role else "")
-			b.button_pressed = squad_ai.role_for(c) == role
-			b.disabled = not c.is_alive
-			b.toggled.connect(func(on: bool): if on: squad_ai.set_role(c, role))
-			row.add_child(b)
-		if not c.is_alive:
-			name_label.text += " (hy sinh)"
-		elif c == play.character:
-			name_label.text += " (bạn)"
-		box.add_child(row)
-	var done := Button.new()
-	done.text = "Xong"
-	done.custom_minimum_size = Vector2(0, 52)
-	done.add_theme_font_size_override("font_size", 20)
-	done.pressed.connect(func():
-		_roles_panel.queue_free()
-		_roles_panel = null)
-	box.add_child(done)
-	$UI.add_child(panel)
-	_roles_panel = panel
-
-func _close_picker():
-	if _picker:
-		_picker.queue_free()
-		_picker = null
+		dialogs.show_picker()
 
 func _status_if(text: String):
 	if text != "":
@@ -645,9 +536,38 @@ var _last_dig_pct: int = -1
 var _icon_weapon: int = -1
 
 # Play HUD buttons show icons; the old label stays as the tooltip (desktop) and for screen readers
+func _fire_down():
+	combat.trigger_held = true
+	_status_if(combat.fire())
+
+func _fire_up():
+	combat.trigger_held = false
+
+# Desktop keys for the Play HUD (movement, dig F, climb Space and the scope on the right mouse button are in PlayController)
+func _unhandled_key_input(event: InputEvent):
+	if not (event is InputEventKey) or event.echo or not play.is_active() or get_tree().paused: return
+	var key: Key = event.physical_keycode
+	if key == KEY_J or key == KEY_ENTER or key == KEY_KP_ENTER:
+		if event.pressed: _fire_down()
+		else: _fire_up()
+		return
+	if not event.pressed: return
+	match key:
+		KEY_C: crouch_button.button_pressed = not crouch_button.button_pressed
+		KEY_E: if not loot_button.disabled: _on_loot()
+		KEY_Q: combat.cycle_weapon()
+		KEY_M:
+			mini_map.expanded = not mini_map.expanded
+			mini_map._layout()
+		KEY_R: dialogs.show_roles()
+		KEY_T: _place_trap(Constants.TrapType.PUNJI)
+		KEY_Y: _place_trap(Constants.TrapType.TRIPWIRE)
+		KEY_L: $UI/PlayHud/LampButton.button_pressed = not $UI/PlayHud/LampButton.button_pressed
+
 func _set_hud_icons():
 	for node_name in HUD_ICONS:
 		var b: Button = $UI/PlayHud.get_node(node_name)
+		b.focus_mode = Control.FOCUS_NONE  # Enter / Space must reach the keyboard shortcuts, not a focused button
 		b.tooltip_text = b.text
 		b.text = ""
 		b.icon = load(ICON_DIR + HUD_ICONS[node_name] + ".svg")

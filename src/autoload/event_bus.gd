@@ -24,6 +24,8 @@ signal bombing_started()  # Vịnh Mốc: the daily bombing run
 signal camp_progress(camp: int, fraction: float)  # capturing an enemy stronghold (0–1)
 signal camp_captured(camp: int)                   # that side is ours now
 signal hunt_started(target: Vector3, reason: String)  # đi lùng: a squad searches around a spot
+signal sniper_aiming(sniper: Node3D)  # a sniper has the player in its sights
+signal weather_changed(raining: bool)
 signal forager_hit(character: Node3D)     # a forager ran into a patrol near the entrance
 
 # Survival events

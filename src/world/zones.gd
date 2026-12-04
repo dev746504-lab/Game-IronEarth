@@ -36,7 +36,7 @@ const ZONES: Dictionary = {
 		"trees": "casuarina", "tree_tint": Color(0.6, 0.72, 0.62),
 		"grass_tint": Color(1.15, 1.05, 0.75), "fog": Color(0.72, 0.76, 0.8), "fog_density": 0.0,
 		"soil_remap": { Constants.SoilType.SOFT: Constants.SoilType.LATERITE, Constants.SoilType.CLAY: Constants.SoilType.ROCK },
-		"patrol_mult": 0.7, "sweep_every": 3, "sight_mult": 1.0, "daily_bombing": 8,
+		"patrol_mult": 0.7, "sweep_every": 3, "sight_mult": 1.0, "daily_bombing": 5,
 	},
 	"ben_tre": {
 		"name": "Bến Tre", "region": "Đồng bằng sông Cửu Long",

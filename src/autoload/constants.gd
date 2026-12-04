@@ -69,13 +69,16 @@ const WEAPON_DATA: Dictionary = {
 }
 
 # Enemies
-enum EnemyType { INFANTRY, SCOUT_DOG, FLAMETHROWER }
+enum EnemyType { INFANTRY, SCOUT_DOG, FLAMETHROWER, SNIPER }
 
 const ENEMY_DATA: Dictionary = {
 	# speed in m/s, range = firing range in metres, detect_range in cells
 	EnemyType.INFANTRY:     { "hp": 30, "damage": 15, "speed": 2.0, "range": 28.0, "appear_day": 1, "name": "Lính bộ binh", "color": Color("#6b6a3a") },
 	EnemyType.SCOUT_DOG:    { "hp": 25, "damage": 10, "speed": 3.0, "range": 20.0, "appear_day": 5, "detect_range": 5, "name": "Trinh sát + chó", "color": Color("#8a8455") },
 	EnemyType.FLAMETHROWER: { "hp": 50, "damage": 30, "speed": 1.5, "range": 7.0, "appear_day": 8, "name": "Lính phun lửa", "color": Color("#5a4a3a") },
+	# Xạ thủ: sees far, takes 2 s to aim, one slow shot that usually hits, never moves while it fights
+	EnemyType.SNIPER:       { "hp": 25, "damage": 50, "speed": 1.2, "range": 70.0, "appear_day": 6, "name": "Xạ thủ bắn tỉa", "color": Color("#3d4a2c"),
+		"sight_mult": 1.8, "aim": 2.0, "cooldown": 4.0, "accuracy": 0.75, "hold": true },
 }
 
 # Traps

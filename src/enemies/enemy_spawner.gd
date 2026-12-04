@@ -11,11 +11,13 @@ const ENEMY_SCENE: PackedScene = preload("res://scenes/characters/enemy.tscn")
 const E_INF := Constants.EnemyType.INFANTRY
 const E_DOG := Constants.EnemyType.SCOUT_DOG
 const E_FLAME := Constants.EnemyType.FLAMETHROWER
+const E_SNIPER := Constants.EnemyType.SNIPER
 # GDD escalation, trimmed for the 15-day MVP and mobile perf: the latest phase whose `from` ≤ day applies
 const ESCALATION: Array[Dictionary] = [
 	{ "from": 1, "types": [E_INF],                  "count": [4, 6], "phase": "Trinh sát" },
 	{ "from": 5, "types": [E_INF, E_INF, E_DOG],        "count": [6, 9], "phase": "Lùng sục" },
-	{ "from": 8, "types": [E_INF, E_INF, E_DOG, E_FLAME], "count": [8, 12], "phase": "Tấn công" },
+	{ "from": 6, "types": [E_INF, E_INF, E_DOG, E_SNIPER], "count": [6, 9], "phase": "Xạ thủ" },
+	{ "from": 8, "types": [E_INF, E_INF, E_DOG, E_FLAME, E_SNIPER], "count": [8, 12], "phase": "Tấn công" },
 ]
 const MAX_ENEMIES: int = 26             # alive at once, garrisons included (mobile: ~19k triangles each)
 const SWEEP_FIRST_DAY: int = 2
@@ -47,6 +49,7 @@ var allies: SquadManager
 var camps: EnemyCamps  # their strongholds: patrols, sweeps and hunts only come from sides they still hold
 var play: PlayController
 var combat: CombatManager
+var raining: bool = false  # Weather sets it: eyes and ears work worse in rain
 var cycle: DayNightCycle
 var enemies: Array[Enemy] = []
 var detected_entrances: Array[Vector3i] = []
@@ -78,15 +81,18 @@ func _on_day_changed(day: int):
 		await get_tree().create_timer(SWEEP_DELAY).timeout
 		start_sweep(day)
 
+const DAILY_BOMB_WARNING: float = 6.0  # seconds between the plane being heard and the first bomb: time to get under cover
 const BOMBING_HOUR_SECONDS: float = Constants.DAY_DURATION_SECONDS * 0.25  # noon
 
 func _bombing_run_later(bombs: int):
 	await get_tree().create_timer(BOMBING_HOUR_SECONDS).timeout
-	bombing_run(bombs)
+	bombing_run(bombs, DAILY_BOMB_WARNING)
 
 # Planes over the tunnels: bombs on dug cells (and the ground around them)
-func bombing_run(bombs: int):
+func bombing_run(bombs: int, warning: float = 0.0):
 	EventBus.bombing_started.emit()
+	if warning > 0.0:
+		await get_tree().create_timer(warning).timeout
 	var dug := world_grid.get_dug_cells()
 	for i in bombs:
 		await get_tree().create_timer(RAID_BOMB_INTERVAL).timeout
@@ -274,7 +280,7 @@ func is_night() -> bool:
 
 func hearing_radius() -> float:
 	if play == null or not play.is_active(): return 0.0
-	return play.noise_level * Enemy.HEARING_PER_NOISE * (0.7 if is_night() else 1.0)
+	return play.noise_level * Enemy.HEARING_PER_NOISE * (0.7 if is_night() else 1.0) * (Weather.RAIN_FACTOR if raining else 1.0)
 
 func any_attacking() -> bool:
 	for e in enemies:

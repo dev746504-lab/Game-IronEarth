@@ -69,10 +69,13 @@ func _ready():
 	if args.size() > 1 and args[1] == "picker":
 		world._on_play_pressed()
 	if "--roles" in args:
-		world._show_roles()
+		world.dialogs.show_roles()
 	if "--nohud" in args:  # clean frame (menu background)
 		for layer in world.find_children("*", "CanvasLayer", true, false):
 			layer.visible = false
+	if "--rain" in args:
+		world.weather._day = 1
+		world.weather.set_raining(true)
 	if "--tutorial" in args:
 		var tut := Tutorial.new()
 		tut.world = world

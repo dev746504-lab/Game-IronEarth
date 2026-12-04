@@ -114,7 +114,8 @@ func _physics_process(delta: float):
 			if is_instance_valid(foe) and foe.is_alive:
 				_face(foe.global_position - global_position)
 				_try_shoot(foe)
-				target = _strafe_target(delta)
+				if not data.get("hold", false):
+					target = _strafe_target(delta)
 	_move_towards(target, data["speed"] * (STRAFE_SPEED_FACTOR if state == State.ATTACK else 1.0), delta)
 	if type == Constants.EnemyType.SCOUT_DOG:
 		_sniff(delta)
@@ -141,11 +142,13 @@ func _perceive(delta: float):
 					state = State.INVESTIGATE
 					_look_around = 0.0
 				return
-			_cooldown = maxf(_cooldown, AIM_DELAY)
+			_cooldown = maxf(_cooldown, data.get("aim", AIM_DELAY))
 		foe = seen
 		_unseen_time = 0.0
 		if state != State.ATTACK:
 			_radio(seen.global_position)
+			if type == Constants.EnemyType.SNIPER and seen.is_player_controlled:
+				EventBus.sniper_aiming.emit(self)
 		state = State.ATTACK
 		return
 	_spot = maxf(0.0, _spot - delta * 0.5)
@@ -202,17 +205,19 @@ func _sight_range(player: GameCharacter) -> float:
 		sight *= SHAFT_SIGHT_FACTOR
 	if searching:
 		sight *= SEARCH_SIGHT_FACTOR
-	return sight * float(Zones.current()["sight_mult"])
+	if spawner.raining:
+		sight *= Weather.RAIN_FACTOR
+	return sight * float(Zones.current()["sight_mult"]) * float(data.get("sight_mult", 1.0))
 
 func _try_shoot(player: GameCharacter):
 	if spawner.combat.ambush_active: return  # GDD: 5 s before they return fire
 	if _cooldown > 0.0 or global_position.distance_to(player.global_position) > data["range"]: return
-	_cooldown = SHOT_COOLDOWN
+	_cooldown = data.get("cooldown", SHOT_COOLDOWN)
 	shots_fired += 1
 	body_mesh.play_action("rifle_fire")
 	Effects.muzzle_flash(get_parent(), global_position + Vector3(0, 1.3, 0) + global_transform.basis.z * 0.6)
-	Effects.sound(get_parent(), global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT, GameAudio.SURFACE_BUS, -2.0)
-	var chance := 0.5
+	Effects.sound(get_parent(), global_position + Vector3(0, 1.3, 0), Effects.GUNSHOT_MOSIN if type == Constants.EnemyType.SNIPER else Effects.GUNSHOT, GameAudio.SURFACE_BUS, -2.0)
+	var chance: float = data.get("accuracy", 0.5)
 	if player.crouching: chance *= 0.6
 	if spawner.is_night(): chance *= 0.75
 	chance *= 1.0 - 0.05 * player.stats.stealth

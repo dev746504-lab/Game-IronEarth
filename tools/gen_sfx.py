@@ -177,6 +177,23 @@ def birds(rng):
     return out
 
 
+def rain(rng):
+    """6 s seamless loop: hiss of drops (band-limited noise) with faint pattering."""
+    n = 6 * RATE
+    hiss = [a - b for a, b in zip(lowpass(noise(n, rng), 7000), lowpass(noise(n, rng), 900))]
+    out = [h * 0.5 for h in hiss]
+    for _ in range(220):  # individual drops on leaves
+        start = rng.randrange(n)
+        f = rng.uniform(1500, 3500)
+        for i in range(int(0.012 * RATE)):
+            out[(start + i) % n] += math.sin(2 * math.pi * f * i / RATE) * math.exp(-300 * i / RATE) * rng.uniform(0.2, 0.7)
+    fade = int(0.4 * RATE)
+    for i in range(fade):
+        k = i / fade
+        out[i] = out[i] * k + out[n - fade + i] * (1 - k)
+    return out[: n - fade]
+
+
 def gunshot_ak(rng):
     n = int(0.5 * RATE)
     crack = [x * e for x, e in zip(noise(n, rng), env(n, 0.001, 35))]
@@ -229,6 +246,7 @@ if __name__ == "__main__":
     write("music_theme.wav", theme(rng))
     write("music_tension.wav", tension(rng))
     write("birds_loop.wav", birds(rng))
+    write("rain_loop.wav", rain(random.Random(11)))  # own generator: the other files keep their sound
     write("gunshot_ak.wav", gunshot_ak(rng))
     write("gunshot_mosin.wav", gunshot_mosin(rng))
     write("pickup.wav", pickup(rng))

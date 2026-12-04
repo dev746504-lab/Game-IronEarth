@@ -63,6 +63,8 @@ func _ready():
 	_check(EnemySpawner.phase_for_day(1)["types"] == [Constants.EnemyType.INFANTRY], "day 1: infantry only")
 	_check(Constants.EnemyType.SCOUT_DOG in EnemySpawner.phase_for_day(6)["types"], "day 6: scout dogs")
 	_check(Constants.EnemyType.FLAMETHROWER in EnemySpawner.phase_for_day(9)["types"], "day 9: flamethrowers")
+	_check(not (Constants.EnemyType.SNIPER in EnemySpawner.phase_for_day(5)["types"]) and Constants.EnemyType.SNIPER in EnemySpawner.phase_for_day(6)["types"], "snipers from day 6")
+	_check(Weather.rainy_day(4) and Weather.rainy_day(6) and not Weather.rainy_day(1) and not Weather.rainy_day(5), "rain days 4, 6, 9, 11, 14")
 	spawner.spawn_for_day(1)
 	await _frames(1)
 	_check(_patrols() >= 4 and _patrols() <= 6, "day 1 spawns 4–6 patrols (got %d)" % _patrols())
@@ -177,6 +179,33 @@ func _ready():
 	caller._radio(Vector3(-10, 0, 10))
 	_check(near.state == Enemy.State.INVESTIGATE and near.last_known.is_equal_approx(Vector3(-10, 0, 10)) and far.state == Enemy.State.PATROL, "radio calls in the soldiers nearby")
 	await _clear_enemies()
+	# Sniper: sees farther, aims slower, shoots rarely, holds still; rain cuts sight and hearing
+	var inf := _spawn_static(Constants.EnemyType.INFANTRY, Vector3(-20, 0, 10))
+	var sniper := _spawn_static(Constants.EnemyType.SNIPER, Vector3(-20, 0, 14))
+	var day_sight := inf._sight_range(c)
+	_check(sniper._sight_range(c) > day_sight * 1.5, "a sniper sees much farther (%.0f vs %.0f m)" % [sniper._sight_range(c), day_sight])
+	_check(sniper.data["aim"] > Enemy.AIM_DELAY and sniper.data["cooldown"] > Enemy.SHOT_COOLDOWN and sniper.data["damage"] >= 50, "slow aim, slow reload, heavy hit")
+	spawner.raining = true
+	_check(is_equal_approx(inf._sight_range(c), day_sight * Weather.RAIN_FACTOR), "rain cuts sight to %.0f%%" % (Weather.RAIN_FACTOR * 100))
+	var hear_dry: float = 0.0
+	spawner.raining = false
+	hear_dry = spawner.hearing_radius()
+	spawner.raining = true
+	_check(spawner.hearing_radius() <= hear_dry * Weather.RAIN_FACTOR + 0.001, "rain muffles the noise")
+	spawner.raining = false
+	await _clear_enemies()
+	# The weather follows the day: day 4 is rainy, and says so
+	var wet := []
+	EventBus.weather_changed.connect(func(on): wet.append(on))
+	world.cycle.current_day = 3
+	world.cycle.advance(Constants.DAY_DURATION_SECONDS + 0.01)  # → day 4
+	await get_tree().process_frame  # Weather looks at the day in _process
+	await get_tree().process_frame
+	_check(world.weather.raining and spawner.raining and wet == [true], "it rains on day 4 (wet %s)" % str(wet))
+	world.cycle.advance(Constants.DAY_DURATION_SECONDS)  # day 5
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(not world.weather.raining and not spawner.raining and wet == [true, false], "…and stops on day 5")
 	combat.ambush_remaining = 0.0
 
 	# 4. Spear: silent, in front, 2× when unseen; no exposure

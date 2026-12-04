@@ -10,6 +10,7 @@ const MUSIC_BUS := "Music"  # → Surface (muffled underground) → Master
 const CRICKETS := "res://assets/audio/sfx/crickets_loop.wav"
 const WIND := "res://assets/audio/sfx/wind_loop.wav"
 const BIRDS := "res://assets/audio/sfx/birds_loop.wav"
+const RAIN := "res://assets/audio/sfx/rain_loop.wav"
 const THEME := "res://assets/audio/sfx/music_theme.wav"
 const TENSION := "res://assets/audio/sfx/music_tension.wav"
 const PICKUP := "res://assets/audio/sfx/pickup.wav"
@@ -25,6 +26,7 @@ const MUFFLED_CUTOFF := 550.0
 var cycle: DayNightCycle
 var spawner: EnemySpawner  # fights and sweeps bring the tense music in
 var _birds: AudioStreamPlayer
+var _rain: AudioStreamPlayer
 var _theme: AudioStreamPlayer
 var _tension: AudioStreamPlayer
 var _tense: bool = false
@@ -40,6 +42,7 @@ func _ready():
 	_crickets = _loop_player(CRICKETS)
 	_wind = _loop_player(WIND)
 	_birds = _loop_player(BIRDS)
+	_rain = _loop_player(RAIN)
 	_theme = _loop_player(THEME)
 	_tension = _loop_player(TENSION)
 	_theme.bus = MUSIC_BUS
@@ -75,6 +78,9 @@ func _process(delta: float):
 	_crickets.volume_db = lerpf(-8.0, -40.0, daylight)
 	_wind.volume_db = lerpf(-26.0, -16.0, daylight)
 	_birds.volume_db = lerpf(-60.0, -24.0, smoothstep(0.4, 1.0, daylight))
+	var raining := spawner != null and spawner.raining
+	_rain.volume_db = move_toward(_rain.volume_db, -14.0 if raining else -60.0, FADE_DB_PER_SEC * delta)
+	_birds.volume_db = minf(_birds.volume_db, -60.0 if raining else 0.0)  # no birds in the rain
 	_tense_check -= delta
 	if _tense_check <= 0.0:
 		_tense_check = 0.25

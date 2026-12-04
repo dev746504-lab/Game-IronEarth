@@ -5,6 +5,7 @@ extends Control
 # settings file. Opened from the main menu (world = null) or the pause menu (world = the running game:
 # quality, gun and — if nobody is committed yet — the character apply at once).
 
+const KEY_HELP := "C ngồi · E nhặt · Q đổi vũ khí · J / Enter bắn (giữ = liên thanh) · M bản đồ · R giao việc · T bẫy chông · Y bẫy lựu đạn · L đèn · WASD đi · Space leo · F đào · chuột phải ngắm"
 const QUALITIES := [["auto", "Tự động"], ["low", "Thấp"], ["medium", "Trung bình"], ["high", "Cao"]]
 const QUALITY_NOTES := {
 	"low": "Thấp: không bóng đổ, không cỏ, nửa độ phân giải — cho máy yếu",
@@ -106,6 +107,8 @@ func _build():
 		var b := _choice(row, Constants.WEAPON_DATA[g]["name"], group, int(GameManager.settings["gun"]) == g)
 		b.toggled.connect(func(on: bool): if on: _change("gun", g))
 	_label("SKS: bán tự động, ống ngắm 3,5× · AK-47: giữ nút bắn liên thanh, kém chính xác · Mosin: 1 phát hạ gục, kéo khóa nòng chậm, ống ngắm 8×", 16, Color(0.8, 0.77, 0.7))
+
+	_label("Phím (máy tính): " + KEY_HELP, 16, Color(0.8, 0.77, 0.7))
 
 	var done := Button.new()
 	done.text = "Xong"

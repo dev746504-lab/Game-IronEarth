@@ -238,15 +238,15 @@ func _ready():
 	world.exit_play()
 	world.play_lock = null
 	world._on_play_pressed()
-	_check(world._picker != null and not play.is_active(), "picker opens when no one is chosen")
-	world._close_picker()
+	_check(world.dialogs.picker != null and not play.is_active(), "picker opens when no one is chosen")
+	world.dialogs.close_picker()
 
 	# "Giao việc": the panel sets a mate's job; it is saved
 	var chi_tu: GameCharacter = world.squad.characters[1]
 	_check(world.squad_ai.role_for(chi_tu) == "worker", "Chị Tư starts as worker (her best skill)")
-	world._show_roles()
+	world.dialogs.show_roles()
 	var guard_button: Button = null
-	for b in world._roles_panel.find_children("*", "Button", true, false):
+	for b in world.dialogs.roles_panel.find_children("*", "Button", true, false):
 		if b.text.begins_with("Canh gác") and b.get_parent().get_child(0).text.begins_with("Chị Tư"):
 			guard_button = b
 	_check(guard_button != null, "roles panel lists Chị Tư's jobs")
@@ -255,8 +255,36 @@ func _ready():
 	_check(world.squad_ai.role_for(chi_tu) == "guard", "Chị Tư made a guard")
 	_check(world.get_save_data()["roles"][1] == "guard", "jobs are saved")
 	world.squad_ai.roles.erase(chi_tu)
-	world._roles_panel.queue_free()
-	world._roles_panel = null
+	world.dialogs.roles_panel.queue_free()
+	world.dialogs.roles_panel = null
+
+	# Desktop keys drive the Play HUD
+	world.enter_play()
+	await _frames(5)
+	var key := func(code: Key, pressed: bool = true):
+		var ev := InputEventKey.new()
+		ev.physical_keycode = code
+		ev.pressed = pressed
+		world._unhandled_key_input(ev)  # (a parsed Input event reaches the node late in headless runs)
+		await get_tree().process_frame
+	await key.call(KEY_C)
+	_check(world.play.character.crouching, "C crouches")
+	await key.call(KEY_C)
+	_check(not world.play.character.crouching, "C again stands up")
+	var weapon_before: int = world.combat.weapon_index
+	await key.call(KEY_Q)
+	_check(world.combat.weapon_index != weapon_before, "Q switches weapon")
+	await key.call(KEY_M)
+	_check(world.mini_map.expanded, "M opens the big map")
+	await key.call(KEY_M)
+	_check(not world.mini_map.expanded, "M closes it")
+	await key.call(KEY_J)
+	_check(world.combat.trigger_held, "J holds the trigger")
+	await key.call(KEY_J, false)
+	_check(not world.combat.trigger_held, "releasing J lets go")
+	await key.call(KEY_L)
+	_check(not world.play.lamp_on, "L switches the lamp off (it starts on)")
+	await key.call(KEY_L)
 
 	print("play tests: ", "PASS" if _failures == 0 else "%d FAILED" % _failures)
 	get_tree().quit(_failures)
